@@ -226,16 +226,9 @@ public class ScheduleImageGenerator
         {
             try
             {
-                var browserFetcher = new BrowserFetcher();
-                await browserFetcher.DownloadAsync();
-
-                await using var browser = await Puppeteer.LaunchAsync(new LaunchOptions
+                await using var browser = await Puppeteer.ConnectAsync(new ConnectOptions
                 {
-                    Args = [
-                        "--disable-gpu",
-                        "--disable-dev-shm-usage",
-                        "--disable-setuid-sandbox",
-                        "--no-sandbox" ],
+                    BrowserWSEndpoint = ChromeBrowserClient.ResolveEndpoint(),
                 });
 
                 await using var page = await browser.NewPageAsync();
@@ -268,9 +261,14 @@ public class ScheduleImageGenerator
             }
             catch (Exception ex)
             {
-                await Task.Delay(1000);
-                _logger.LogWarning("retry to make an image: " + ex.Message);
                 retry += 1;
+                _logger.LogWarning(ex, "Failed to make an image (attempt {Attempt}/{MaxAttempts})", retry, maxretry);
+                if (retry == maxretry)
+                {
+                    throw new Exception("Cannot make a screenshot of page", ex);
+                }
+
+                await Task.Delay(1000);
             }
         } while (retry < maxretry);
 

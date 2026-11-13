@@ -10,6 +10,43 @@ namespace BotTests;
 public class  ImageGenerationTests
 {
     [TestMethod]
+    public async Task Image_GeneratesMultipleImagesUsingRemoteChrome()
+    {
+        var date = new DateTime(2026, 1, 1);
+        var schedule = new Schedule
+        {
+            Location = "Test",
+            Groups =
+            [
+                new ScheduleGroup { Id = "1", GroupName = "Group 1" },
+                new ScheduleGroup { Id = "2", GroupName = "Group 2" }
+            ],
+            TimeZones = [new ScheduleTimeZone { Id = 1, Short = "00:00", Start = "00:00", End = "01:00" }],
+            RealSchedule =
+            [
+                new RealSchedule
+                {
+                    Date = date,
+                    DateTimeStamp = 123,
+                    Updated = date,
+                    Statuses = new()
+                    {
+                        ["1"] = [new LightStatus { Id = 1, Status = ScheduleStatus.no }],
+                        ["2"] = [new LightStatus { Id = 1, Status = ScheduleStatus.no }]
+                    }
+                }
+            ]
+        };
+        var generator = new ScheduleImageGenerator(Mock.Of<ILogger<ScheduleImageGenerator>>());
+
+        var images = (await generator.GenerateRealScheduleSingleGroupImages(schedule)).ToList();
+
+        Assert.AreEqual(2, images.Count);
+        Assert.IsTrue(images.All(image => image.Date == 123 && image.ImageData != null
+            && image.ImageData.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })));
+    }
+
+    [TestMethod]
     [DataRow("https://www.dtek-kem.com.ua/ua/shutdowns", "kem.real")]
     [DataRow("https://www.dtek-krem.com.ua/ua/shutdowns", "krem.real")]
     public async Task Image_RealScheduleSingleGroupImageReady(string url, string folder)

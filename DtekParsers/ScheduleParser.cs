@@ -322,7 +322,7 @@ public class ScheduleParser
             }
         }
         
-        return numbers.Length > 0 ? double.Parse(numbers.ToString()) : 0;
+        return numbers.Length > 0 ? double.Parse(numbers.ToString(), System.Globalization.CultureInfo.InvariantCulture) : 0;
     }
 
     private Dictionary<string, IEnumerable<LightStatus>> GetScheduleStatuses(IEnumerable<JToken> groupSchedule, int day)
