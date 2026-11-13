@@ -11,6 +11,7 @@ using TelegramMultiBot.Database.Models;
 using TelegramMultiBot.ImageCompare;
 
 namespace TelegramMultiBot.BackgroundServies;
+
 public class DtekSiteParser : BackgroundService
 {
     private readonly IServiceProvider _serviceProvider;
@@ -205,17 +206,17 @@ public class DtekSiteParser : BackgroundService
 
     private async Task CreateMissingAddreses(IMonitorDataService dbservice, AddressJob address, Dictionary<string, BuildingInfo> buildingInfos)
     {
-        var validatedBuilding = address.Number  .ValidateAndTrimCyrillicText();
+        var validatedBuilding = address.Number.ValidateAndTrimCyrillicText();
         var validatedStreet = address.Street.ValidateAndTrimCyrillicText();
         var validatedCity = address.City.ValidateAndTrimCyrillicText();
         var region = address.Location.Region;
 
         var existingBuildings = await dbservice
             .GetAvailableBuildingsByRegionCityAndStreet(
-                region, 
-                validatedCity, 
+                region,
+                validatedCity,
                 validatedStreet);
-        
+
         var existingStrets = await dbservice
             .GetAvailableStreetsByRegionAndCity(region, validatedCity);
 
@@ -226,7 +227,7 @@ public class DtekSiteParser : BackgroundService
         }
 
         var street = existingStrets.FirstOrDefault(x => x.Name == validatedStreet);
-        if(street == null)
+        if (street == null)
         {
             _logger.LogWarning("Street {street} not found for region {region} and city {city}", validatedStreet, region, validatedCity);
             return;
@@ -236,7 +237,7 @@ public class DtekSiteParser : BackgroundService
         {
             var building = existingBuildings.FirstOrDefault(x => x.Number == buildingName);
             var groupNames = buildingInfos[buildingName].SubTypeReason;
-            if(building == null)
+            if (building == null)
             {
                 building = new Building()
                 {
@@ -250,13 +251,13 @@ public class DtekSiteParser : BackgroundService
             }
             else
             {
-                if(building.GroupNames != groupNames)
+                if (building.GroupNames != groupNames)
                 {
                     building.GroupNames = groupNames;
                 }
             }
 
-            if(address.BuildingId == null && building.Number == validatedBuilding)
+            if (address.BuildingId == null && building.Number == validatedBuilding)
             {
                 address.BuildingId = building.Id;
             }
@@ -495,7 +496,7 @@ public class DtekSiteParser : BackgroundService
                 }
             }
             var removedAlerts = await dbservice.DeleteOldResolvedAlerts(cutoffDate);
-            if(removedAlerts.Any())
+            if (removedAlerts.Any())
             {
                 _logger.LogInformation("Deleted {count} old resolved alerts", removedAlerts.Count());
             }
@@ -510,7 +511,7 @@ public class DtekSiteParser : BackgroundService
         var scheduleImageGenerator = scope.ServiceProvider.GetRequiredService<ScheduleImageGenerator>();
 
         var location = await dbservice.Get<ElectricityLocation>(locationId);
-        if(location == null)
+        if (location == null)
         {
             _logger.LogWarning("Location with id {id} not found", locationId);
             return;
@@ -522,74 +523,92 @@ public class DtekSiteParser : BackgroundService
 
         var scheduleUpdateDate = schedule.Updated;
 
-        if (location.LastUpdated >= scheduleUpdateDate)
+        var wasUpdated = location.LastUpdated < scheduleUpdateDate;
+        bool generateImages = false;
+        if (!wasUpdated)
         {
             _logger.LogDebug("location was not updated. Last update at {date}", location.LastUpdated);
-            await dbservice.ApplyChanges(); // save LastChecked date and skip further processing
-            return;
+            if (await HasMissingImages(dbservice, location))
+            {
+                generateImages = true;
+            }
+        }
+        else
+        {
+            generateImages = true;
+            _logger.LogInformation("Location was updated. Saving new schedule images.");
+            location.LastUpdated = scheduleUpdateDate;
+            location.ConfigSnapshots.Add(new RegionConfigSnapshot()
+            {
+                ConfigJson = JsonSerializer.Serialize(schedule.Streets),
+            });
         }
 
-        _logger.LogInformation("Location was updated. Saving new schedule images.");
-        location.LastUpdated = scheduleUpdateDate;
-        location.ConfigSnapshots.Add(new RegionConfigSnapshot()
+        if (generateImages)
         {
-            ConfigJson = JsonSerializer.Serialize(schedule.Streets),
-        });
+            var images = await scheduleImageGenerator.GenerateAllImages(schedule);
 
+            var groupCache = new Dictionary<string, ElectricityGroup>();
+            var scheduleUpdateTimestamp = schedule.RealSchedule.Max(x => x.Updated);
 
-        var images = await scheduleImageGenerator.GenerateAllImages(schedule);
-
-        _logger.LogInformation("Generated {count} images", images.Count());
-
-        var groupCache = new Dictionary<string, ElectricityGroup>();
-
-        foreach (var image in images)
-        {
-            if (image.Date <= 0)
+            foreach (var image in images)
             {
-                throw new InvalidOperationException($"Generated image for group {image.Group} has invalid schedule day {image.Date}");
-            }
-
-            var filename = SaveFile(location.Region, scheduleUpdateDate, image);
-
-            var group = schedule.Groups.SingleOrDefault(x => x.Id == image.Group);
-            ElectricityGroup? dbGroup = null;
-
-            if (group != null)
-            {
-                if (!groupCache.TryGetValue(group.Id, out dbGroup))
+                if (image.Date <= 0)
                 {
-                    dbGroup = await dbservice.GetGroupByCodeAndLocationRegion(location.Region, group.Id);
-                    if (dbGroup == null)
+                    throw new InvalidOperationException($"Generated image for group {image.Group} has invalid schedule day {image.Date}");
+                }
+
+                var filename = SaveFile(location.Region, scheduleUpdateDate, image);
+
+                var group = schedule.Groups.SingleOrDefault(x => x.Id == image.Group);
+                ElectricityGroup? dbGroup = null;
+
+                if (group != null)
+                {
+                    if (!groupCache.TryGetValue(group.Id, out dbGroup))
                     {
-                        dbGroup = new ElectricityGroup()
+                        dbGroup = await dbservice.GetGroupByCodeAndLocationRegion(location.Region, group.Id);
+                        if (dbGroup == null)
                         {
-                            LocationRegion = location.Region,
-                            GroupCode = group.Id,
-                            GroupName = group.GroupName,
-                            DataSnapshot = group.DataSnapshot,
-                        };
-                        await dbservice.Add(dbGroup, false);
+                            dbGroup = new ElectricityGroup()
+                            {
+                                LocationRegion = location.Region,
+                                GroupCode = group.Id,
+                                GroupName = group.GroupName,
+                                DataSnapshot = group.DataSnapshot,
+                            };
+                            await dbservice.Add(dbGroup, false);
+                        }
+                        else
+                        {
+                            dbGroup.DataSnapshot = group.DataSnapshot;
+                            await dbservice.Update(dbGroup, false);
+                        }
+                        groupCache[group.Id] = dbGroup;
                     }
-                    else
+                }
+
+                if (wasUpdated)
+                {              
+                    await dbservice.Add(new ElectricityHistory()
                     {
-                        dbGroup.DataSnapshot = group.DataSnapshot;
-                        await dbservice.Update(dbGroup, false);
-                    }
-                    groupCache[group.Id] = dbGroup;
+                        Updated = scheduleUpdateTimestamp,
+                        ImagePath = filename,
+                        GroupId = dbGroup?.Id,
+                        LocationId = location.Id,
+                        ScheduleDay = image.Date,
+                        JobType = GetJobType(image)
+                    }, false);
+                }
+                else
+                {
+                    var currentJobType = GetJobType(image);
+                    await dbservice.UpdateHistoryImagePath(location.Id, dbGroup?.Id, image.Date, currentJobType, filename, scheduleUpdateTimestamp);
                 }
             }
-
-            await dbservice.Add(new ElectricityHistory()
-            {
-                Updated = schedule.RealSchedule.Max(x => x.Updated),
-                ImagePath = filename,
-                GroupId = dbGroup?.Id,
-                LocationId = location.Id,
-                ScheduleDay = image.Date,
-                JobType = GetJobType(image)
-            }, false);
         }
+
+
         await dbservice.ApplyChanges();
         _logger.LogInformation("Schedule and images updated in database");
     }
