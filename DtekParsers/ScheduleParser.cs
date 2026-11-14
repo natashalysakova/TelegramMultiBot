@@ -1,6 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
-using PuppeteerSharp;
 using System.Text;
 using TelegramMultiBot.Database.Interfaces;
 using HtmlAgilityPack;

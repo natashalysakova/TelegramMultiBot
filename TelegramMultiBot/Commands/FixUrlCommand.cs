@@ -1,15 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
-using PuppeteerSharp;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using Telegram.Bot;
 using Telegram.Bot.Types;
-using Telegram.Bot.Types.Enums;
-using TelegramMultiBot.Database;
-using TelegramMultiBot.Reminder;
 using VideoDownloader;
-using VideoDownloader.Client;
 
 namespace TelegramMultiBot.Commands;
 

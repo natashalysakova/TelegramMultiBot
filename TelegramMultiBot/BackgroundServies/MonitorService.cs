@@ -3,7 +3,6 @@ using DtekParsers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using TelegramMultiBot.Database.Interfaces;
-using TelegramMultiBot.Database.Migrations;
 using TelegramMultiBot.Database.Models;
 using TelegramMultiBot.ImageCompare;
 
