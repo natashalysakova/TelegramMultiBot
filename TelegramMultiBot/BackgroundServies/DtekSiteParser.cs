@@ -188,7 +188,7 @@ public class DtekSiteParser : BackgroundService
                 var buildingInfo = buildingInfos[validatedBuilding];
                 var fetchedInfo = JsonSerializer.Serialize(buildingInfo);
 
-                if (address.LastFetchedInfo != fetchedInfo && buildingInfo.Type != "")
+                if (address.LastFetchedInfo != fetchedInfo && (buildingInfo.Type != "" || buildingInfo.SubTypeReason.Any()))
                 {
                     address.LastFetchedInfo = JsonSerializer.Serialize(buildingInfo);
                     address.ShouldBeSent = true;
@@ -607,7 +607,6 @@ public class DtekSiteParser : BackgroundService
                 }
             }
         }
-
 
         await dbservice.ApplyChanges();
         _logger.LogInformation("Schedule and images updated in database");
