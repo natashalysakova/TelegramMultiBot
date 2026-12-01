@@ -248,7 +248,7 @@ public class ScheduleImageGenerator
         else
         {
             attention.InnerHtml = attentionNote;
-            if(attentionNote.ToLower().Contains("екстрені"))
+            if(attentionNote.ToLower().Contains("екстрені") || attentionNote.ToLower().Contains("аварійні"))
             {
                 attention.Attributes.Append("class", "warning");
             }
