@@ -16,7 +16,6 @@ using TelegramMultiBot.Database.DTO;
 using TelegramMultiBot.Database.Enums;
 using TelegramMultiBot.Database.Interfaces;
 using TelegramMultiBot.Database.Models;
-using TelegramMultiBot.Database.Profiles;
 using TelegramMultiBot.Database.Services;
 using TelegramMultiBot.ImageGeneration;
 using TelegramMultiBot.MessageCache;
@@ -211,7 +210,7 @@ internal class Program
     private static ServerVersion GetServerVersion(string? connectionString, ILogger logger)
     {
         ServerVersion? version = default;
-        logger.LogInformation("connecting to " + connectionString);
+        logger.LogInformation("Connecting to the database");
         do
         {
             try

@@ -78,7 +78,10 @@ public class MonitorService
                 _logger.LogInformation("Processing address job for {city}, {street}, {building}", addressJob.City, addressJob.Street, addressJob.Building);
 
                 var addresInfo = JsonSerializer.Deserialize<BuildingInfo>(addressJob.LastFetchedInfo);
-
+                var groupNames = string.IsNullOrWhiteSpace(addresInfo.SubType) 
+                    ? (addresInfo.SubTypeReason.Any() ? addresInfo.SubTypeReason : new List<string>())
+                    : new List<string> { addresInfo.SubType };
+                
                 var info = new SendInfo()
                 {
                     Type = BotMessageType.AddressJobInfo,
@@ -86,7 +89,7 @@ public class MonitorService
                     MessageThreadId = addressJob.MessageThreadId,
                     Filenames = new List<string>(),
                     Caption = $"🏘 {addressJob.City.Escaped()} {addressJob.Street.Escaped()} {addressJob.Number.Escaped()}\n" +
-                    $"*{addresInfo.SubType.Escaped()}*\n" +
+                    $"*{string.Join(", ", groupNames.Distinct()).Escaped()}*\n" +
                     $"🕔 Час початку: *{addresInfo.StartDate.Escaped()}*\n" +
                     $"⌛️ Орієнтовний час відновлення електроенергії: *{addresInfo.EndDate.Escaped()}*",
                 }; 

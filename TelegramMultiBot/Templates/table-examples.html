@@ -1,4 +1,19 @@
-﻿<table class="schedule-table">
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body id="body">
+    <div id="mainContainer" class="container" width="auto">
+        <div id="attention">
+            TEXT
+        </div>
+        <div id="schedule-header" class="schedule-header">Графік відключень:</div>
+        <div id="tables">
+            <table class="schedule-table">
                 <thead>
                     <tr id="date-row">
                         <th class="table-header" colspan="25">25.10.2025</th>
@@ -34,85 +49,58 @@
                 </thead>
                 <tbody id="schedule-body">
                     <tr>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
+                        <td class="first-column">12 листопада</td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="second"></td>
+                        <td class="no"></td>
+                        <td class="no"></td>
+                        <td class="no"></td>
+                        <td class="first"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
                     </tr>
                     <tr>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                    </tr>
-                    <tr>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
+                        <td class="first-column">12 листопада</td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="second"></td>
+                        <td class="no"></td>
+                        <td class="no"></td>
+                        <td class="no"></td>
+                        <td class="first"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
+                        <td class="yes"></td>
                     </tr>
                 </tbody>
             </table>
@@ -129,3 +117,44 @@
 
                 </tbody>
             </table>
+
+
+        </div>
+        <div id="legend">
+            <div id="legend-real" class="legend">
+                <table>
+                    <tbody>
+                        <tr>
+                            <td class="yes legend-icon"></td>
+                            <td class="no-border">Світло є</td>
+                            <td class="no legend-icon"></td>
+                            <td class="no-border">Світла немає</td>
+                            <td class="first legend-icon"></td>
+                            <td class="no-border">Світла не буде перші 30 хв.</td>
+                            <td class="second legend-icon"></td>
+                            <td class="no-border">Світла не буде другі 30 хв.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="legend-planned" class="legend">
+                <table>
+                    <tbody>
+                        <tr>
+                            <td class="yes legend-icon"></td>
+                            <td class="no-border">Світло є</td>
+                            <td class="maybe legend-icon"></td>
+                            <td class="no-border">Світло можливо буде</td>
+                            <td class="mfirst legend-icon"></td>
+                            <td class="no-border">Світло можливо не буде перші 30 хв.</td>
+                            <td class="msecond legend-icon"></td>
+                            <td class="no-border">Світло можливо не буде другі 30 хв.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div id="updated-info" class="updated-info">Оновлено: 26.10.25 10:59</div>
+    </div>
+</body>
+</html>

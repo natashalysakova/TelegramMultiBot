@@ -121,6 +121,47 @@ public class ScheduleImageGenerator
 
         doc.Load("Templates/template.html");
 
+        // Find all stylesheet link tags and inline their CSS
+        var cssBuilder = new System.Text.StringBuilder();
+        var headNode = doc.DocumentNode.SelectSingleNode("//head");
+        
+        // Find all link elements with rel="stylesheet"
+        var stylesheetLinks = doc.DocumentNode.SelectNodes("//link[@rel='stylesheet']");
+        if (stylesheetLinks != null)
+        {
+            foreach (var linkNode in stylesheetLinks)
+            {
+                var href = linkNode.GetAttributeValue("href", null);
+                if (!string.IsNullOrEmpty(href))
+                {
+                    // Resolve the file path (assume relative to Templates directory)
+                    var cssPath = Path.Combine("Templates", href);
+                    
+                    if (File.Exists(cssPath))
+                    {
+                        var css = File.ReadAllText(cssPath);
+                        
+                        // Convert relative font/asset paths to base64 data URLs
+                        css = ConvertAssetsToDataUrls(css, Path.GetDirectoryName(cssPath));
+                        
+                        cssBuilder.AppendLine(css);
+                        cssBuilder.AppendLine();
+                    }
+                }
+                
+                // Remove the link tag
+                linkNode.Remove();
+            }
+        }
+
+        // Create a single style tag with all CSS
+        if (cssBuilder.Length > 0)
+        {
+            var styleNode = doc.CreateElement("style");
+            styleNode.InnerHtml = cssBuilder.ToString();
+            headNode.PrependChild(styleNode);
+        }
+
         var titleNode = doc.GetElementbyId("schedule-header");
         titleNode.InnerHtml = title;
 
@@ -207,6 +248,14 @@ public class ScheduleImageGenerator
         else
         {
             attention.InnerHtml = attentionNote;
+            if(attentionNote.ToLower().Contains("екстрені"))
+            {
+                attention.Attributes.Append("class", "warning");
+            }
+            else
+            {
+                attention.Attributes.Append("class", "attention");
+            }
         }
         //var fileName = $"{groupName}_{updated.ToString("ddMMyyyyHHmmss")}_{name_suffix}.html";
         return doc.DocumentNode.OuterHtml;
@@ -226,16 +275,9 @@ public class ScheduleImageGenerator
         {
             try
             {
-                var browserFetcher = new BrowserFetcher();
-                await browserFetcher.DownloadAsync();
-
-                await using var browser = await Puppeteer.LaunchAsync(new LaunchOptions
+                await using var browser = await Puppeteer.ConnectAsync(new ConnectOptions
                 {
-                    Args = [
-                        "--disable-gpu",
-                        "--disable-dev-shm-usage",
-                        "--disable-setuid-sandbox",
-                        "--no-sandbox" ],
+                    BrowserWSEndpoint = ChromeBrowserClient.ResolveEndpoint(),
                 });
 
                 await using var page = await browser.NewPageAsync();
@@ -268,9 +310,14 @@ public class ScheduleImageGenerator
             }
             catch (Exception ex)
             {
-                await Task.Delay(1000);
-                _logger.LogWarning("retry to make an image: " + ex.Message);
                 retry += 1;
+                _logger.LogWarning(ex, "Failed to make an image (attempt {Attempt}/{MaxAttempts})", retry, maxretry);
+                if (retry == maxretry)
+                {
+                    throw new Exception("Cannot make a screenshot of page", ex);
+                }
+
+                await Task.Delay(1000);
             }
         } while (retry < maxretry);
 
@@ -286,5 +333,54 @@ public class ScheduleImageGenerator
         return allGroupsRealScheduleImages
             .Concat(singleGroupRealScheduleImages)
             .Concat(singleGroupPlannedScheduleImages);
+    }
+
+    private string ConvertAssetsToDataUrls(string css, string baseDir)
+    {
+        // Pattern to match url() references
+        var urlPattern = @"url\(['""]?(?!data:)(?!https?://)([^'"")]+)['""]?\)";
+        
+        return System.Text.RegularExpressions.Regex.Replace(css, urlPattern, match =>
+        {
+            var assetPath = match.Groups[1].Value;
+            var fullPath = Path.Combine(baseDir, assetPath);
+            
+            if (File.Exists(fullPath))
+            {
+                try
+                {
+                    var fileBytes = File.ReadAllBytes(fullPath);
+                    var base64 = Convert.ToBase64String(fileBytes);
+                    var mimeType = GetMimeType(fullPath);
+                    return $"url(\"data:{mimeType};base64,{base64}\")";
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to convert asset to data URL: {AssetPath}", fullPath);
+                    return match.Value;
+                }
+            }
+            
+            return match.Value;
+        });
+    }
+
+    private string GetMimeType(string filePath)
+    {
+        var extension = Path.GetExtension(filePath).ToLowerInvariant();
+        
+        return extension switch
+        {
+            ".ttf" => "font/ttf",
+            ".woff" => "font/woff",
+            ".woff2" => "font/woff2",
+            ".otf" => "font/otf",
+            ".svg" => "image/svg+xml",
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            _ => "application/octet-stream"
+        };
     }
 }

@@ -51,6 +51,7 @@ public interface IMonitorDataService
     Task<IEnumerable<RegionConfigSnapshot>> GetNotProcessedSnapshots();
     Task<int> RemoveProcessedSnapshots();
     Task<T?> Get<T>(Guid id) where T : class;
+    Task UpdateHistoryImagePath(Guid locationId, Guid? groupId, long scheduleDay, ElectricityJobType jobType, string newImagePath, DateTime updated);
 }
 
 public class MonitorDataService(BoberDbContext context) : IMonitorDataService
@@ -563,5 +564,34 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
     public async Task<T?> Get<T>(Guid id) where T : class
     {
         return await context.FindAsync<T>(id);
+    }
+
+    public async Task UpdateHistoryImagePath(Guid locationId, Guid? groupId, long scheduleDay, ElectricityJobType jobType, string newImagePath, DateTime updated)
+    {
+        var historyRecord = await context.ElectricityHistory
+            .FirstOrDefaultAsync(x => 
+                x.LocationId == locationId && 
+                x.GroupId == groupId && 
+                x.ScheduleDay == scheduleDay && 
+                x.JobType == jobType);
+
+        if (historyRecord != null)
+        {
+            historyRecord.ImagePath = newImagePath;
+            historyRecord.Updated = updated;
+            await Update(historyRecord, false);
+        }
+        else
+        {
+            await Add(new ElectricityHistory()
+            {
+                Updated = updated,
+                ImagePath = newImagePath,
+                GroupId = groupId,
+                LocationId = locationId,
+                ScheduleDay = scheduleDay,
+                JobType = jobType
+            }, false);
+        }
     }
 }
