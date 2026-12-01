@@ -138,6 +138,9 @@
     <None Update="Templates\Roboto-VariableFont_wdth,wght.ttf">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
+    <None Update="Templates\styles.css">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
     <None Update="Templates\template.html">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
