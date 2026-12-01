@@ -39,8 +39,9 @@ internal class BotService(
         jobManager.Run(stoppingToken);
         jobManager.ReadyToSend += JobManager_ReadyToSend;
 
-        monitorService.Run(stoppingToken);
         monitorService.ReadyToSend += MonitorService_ReadyToSend;
+        monitorService.SendAddressSchedule = info => SendMonitorInfo(info, requireAllImages: true);
+        monitorService.Run(stoppingToken);
         dtekSiteParser.ReadyToSend += MonitorService_ReadyToSend;
 
         imageGenearatorQueue.Run(stoppingToken);
@@ -159,18 +160,23 @@ internal class BotService(
 
     private async void MonitorService_ReadyToSend(SendInfo info)
     {
+        await SendMonitorInfo(info);
+    }
+
+    private async Task<bool> SendMonitorInfo(SendInfo info, bool requireAllImages = false)
+    {
         if (info is { Type: BotMessageType.Alert or BotMessageType.AddressJobInfo})
         {
             try
             {
                 await client.SendMessage(info.ChatId, info.Caption, messageThreadId: info.MessageThreadId, parseMode: ParseMode.MarkdownV2);
+                return true;
             }
             catch (Exception ex)
             {
                 logger.LogError(ex, "{message}", ex.Message);
+                return false;
             }
-
-            return;
         }
 
 
@@ -178,6 +184,7 @@ internal class BotService(
         try
         {
             List<IAlbumInputMedia> media = new List<IAlbumInputMedia>();
+            InputFile? singleImage = null;
             var sendAsDocument = string.Equals(info.Region, "kem", StringComparison.OrdinalIgnoreCase)
                 && !info.IsSingleGroupSchedule;
             foreach (var image in info.Filenames.Take(10))
@@ -193,6 +200,7 @@ internal class BotService(
                 var stream = System.IO.File.OpenRead(image);
                 streams.Add(stream);
                 var inputFile = InputFile.FromStream(stream, Path.GetFileName(image));
+                singleImage = inputFile;
                 IAlbumInputMedia mediaItem = sendAsDocument
                     ? new InputMediaDocument(inputFile) { Caption = info.Caption }
                     : new InputMediaPhoto(inputFile) { Caption = info.Caption };
@@ -201,11 +209,29 @@ internal class BotService(
 
             if (media.Count > 0)
             {
-                await client.SendMediaGroup(info.ChatId, media, messageThreadId: info.MessageThreadId);
+                if (requireAllImages && media.Count != info.Filenames.Count)
+                {
+                    logger.LogWarning("Not all schedule images are available for chat {chatId}", info.ChatId);
+                    return false;
+                }
+                if (requireAllImages && media.Count == 1 && singleImage != null)
+                {
+                    await client.SendPhoto(info.ChatId, singleImage, caption: info.Caption, messageThreadId: info.MessageThreadId);
+                }
+                else
+                {
+                    await client.SendMediaGroup(info.ChatId, media, messageThreadId: info.MessageThreadId);
+                }
+                return true;
             }
             else
             {
+                if (requireAllImages)
+                {
+                    return false;
+                }
                 await client.SendMessage(info.ChatId, "Не маю графіків. Сподваюся расія розпалась :3", messageThreadId: info.MessageThreadId);
+                return false;
             }
         }
         catch (Exception ex)
@@ -216,6 +242,7 @@ internal class BotService(
                 await monitorService.DisableJob(info.ChatId, ex.Message);
                 logger.LogWarning("Removing all jobs for {id}", info.ChatId);
             }
+            return false;
         }
         finally
         {

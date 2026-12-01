@@ -1,3 +1,5 @@
+using System.Reflection;
+using DtekParsers;
 using TelegramMultiBot.BackgroundServies;
 
 namespace TelegramMultiBot.Tests.BackgroundServices;
@@ -12,6 +14,33 @@ public class DtekSiteParserTestsTest
     {
         // For testing the public method, we can create instance without dependencies
         _parser = new DtekSiteParser(null!, null!, null!);
+    }
+
+    [TestMethod]
+    public void ConvertDataSnapshotToNewSchedule_UsesKyivWeekday()
+    {
+        var mondayInKyiv = DateTimeOffset.Parse("2025-12-07T22:00:00Z").ToUnixTimeSeconds();
+        var hours = string.Join("|", Enumerable.Range(1, 24).Select(hour => $"{hour}:1"));
+
+        var result = _parser.ConvertDataSnapshotToNewSchedule(null, $"{mondayInKyiv}|{hours};");
+
+        var days = result.Split("%3B");
+        Assert.AreEqual(new string('1', 24), days[0]);
+        Assert.AreEqual(new string('0', 24), days[6]);
+    }
+
+    [TestMethod]
+    [DataRow("2025-12-01T22:00:00Z", 2025, 12, 2)]
+    [DataRow("2026-07-01T21:00:00Z", 2026, 7, 2)]
+    public void ScheduleParser_UsesKyivDateForScheduleHeader(string utcDate, int year, int month, int day)
+    {
+        var method = typeof(ScheduleParser).GetMethod("UnixTimeStampToDateTime", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.IsNotNull(method);
+        var timestamp = DateTimeOffset.Parse(utcDate).ToUnixTimeSeconds();
+
+        var date = (DateTime)method.Invoke(null, [timestamp])!;
+
+        Assert.AreEqual(new DateTime(year, month, day), date);
     }
 
     #region ConvertDataSnapshotToNewSchedule Tests

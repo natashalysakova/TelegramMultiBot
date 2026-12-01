@@ -34,6 +34,16 @@ public class  ImageGenerationTests
                         ["1"] = [new LightStatus { Id = 1, Status = ScheduleStatus.no }],
                         ["2"] = [new LightStatus { Id = 1, Status = ScheduleStatus.no }]
                     }
+                },
+                new RealSchedule
+                {
+                    Date = date.AddDays(1),
+                    DateTimeStamp = 456,
+                    Updated = date,
+                    Statuses = new()
+                    {
+                        ["1"] = [new LightStatus { Id = 1, Status = ScheduleStatus.no }]
+                    }
                 }
             ]
         };
@@ -44,6 +54,12 @@ public class  ImageGenerationTests
         Assert.AreEqual(2, images.Count);
         Assert.IsTrue(images.All(image => image.Date == 123 && image.ImageData != null
             && image.ImageData.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })));
+        Assert.AreEqual(456L, images.Single(image => image.Group == "1").LastScheduleDay);
+        Assert.AreEqual(123L, images.Single(image => image.Group == "2").LastScheduleDay);
+
+        var allGroups = (await generator.GenerateAllGroupsRealSchedule(schedule)).ToList();
+        Assert.HasCount(2, allGroups);
+        Assert.IsTrue(allGroups.All(image => image.LastScheduleDay == 456));
     }
 
     [TestMethod]

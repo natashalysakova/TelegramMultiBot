@@ -68,7 +68,12 @@ public class ScheduleImageGenerator
                 HtmlContent = html,
                 RowNumber = days.Count(),
                 IsPlanned = isPlanned,
-                Date = scheduleDay
+                Date = scheduleDay,
+                LastScheduleDay = isPlanned ? null : days
+                    .OfType<RealSchedule>()
+                    .Where(day => day.Statuses.ContainsKey(group.Id))
+                    .Select(day => (long?)day.DateTimeStamp)
+                    .Max()
             });
         }
 
@@ -105,7 +110,8 @@ public class ScheduleImageGenerator
             {
                 HtmlContent = html,
                 RowNumber = schedule.RealSchedule.Count,
-                Date = day.DateTimeStamp
+                Date = day.DateTimeStamp,
+                LastScheduleDay = schedule.RealSchedule.Max(item => item.DateTimeStamp)
             });
         }
 
@@ -248,7 +254,7 @@ public class ScheduleImageGenerator
         else
         {
             attention.InnerHtml = attentionNote;
-            if(attentionNote.ToLower().Contains("екстрені") || attentionNote.ToLower().Contains("аварійні"))
+            if( AttentionWarningLookupList.Any(x => attentionNote.ToLower().Contains(x)) )
             {
                 attention.Attributes.Append("class", "warning");
             }
@@ -260,7 +266,8 @@ public class ScheduleImageGenerator
         //var fileName = $"{groupName}_{updated.ToString("ddMMyyyyHHmmss")}_{name_suffix}.html";
         return doc.DocumentNode.OuterHtml;
     }
-
+    private IEnumerable<string> AttentionWarningLookupList = 
+        new List<string> { "екстрені", "аварійні", "аварія", "аварію" };
     private async Task<List<ImageGenerationModel>> GetHtmlImage(List<ImageGenerationModel> requests)
     {
         int retry = 0;

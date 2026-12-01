@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using MySqlConnector;
 using TelegramMultiBot.Database;
 using TelegramMultiBot.Database.Models;
@@ -17,10 +19,12 @@ public class MariaDbProviderTests
 
         Assert.AreEqual("Pomelo.EntityFrameworkCore.MySql", context.Database.ProviderName);
         var migrations = context.Database.GetMigrations().ToArray();
-        Assert.AreEqual(56, migrations.Length);
+        Assert.AreEqual(58, migrations.Length);
         Assert.AreEqual("20240218151941_Init", migrations[0]);
-        Assert.AreEqual("20260414164003_AddUnqueIndex", migrations[^1]);
+        Assert.AreEqual("20261201223000_AddScheduleImageCoverage", migrations[^1]);
         Assert.IsFalse(context.Database.HasPendingModelChanges(), "The model differs from the committed snapshot.");
+        var script = context.GetService<IMigrator>().GenerateScript(migrations[^2], migrations[^1]);
+        StringAssert.Contains(script, "LastScheduleDay");
     }
 
     [TestMethod]

@@ -2,6 +2,7 @@
 using Newtonsoft.Json.Linq;
 using System.Text;
 using TelegramMultiBot.Database.Interfaces;
+using TelegramMultiBot.Database;
 using HtmlAgilityPack;
 using TelegramMultiBot.Database.DTO;
 
@@ -447,12 +448,9 @@ public class ScheduleParser
         return session.Html;
     }
 
-    private static DateTime UnixTimeStampToDateTime(double unixTimeStamp)
+    private static DateTime UnixTimeStampToDateTime(long unixTimeStamp)
     {
-        // Unix timestamp is seconds past epoch
-        DateTime dateTime = new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
-        dateTime = dateTime.AddSeconds(unixTimeStamp).ToLocalTime();
-        return dateTime;
+        return ElectricityScheduleTime.ToKyiv(DateTimeOffset.FromUnixTimeSeconds(unixTimeStamp)).DateTime;
     }
 }
 

@@ -254,6 +254,7 @@ public class DtekSiteParser : BackgroundService
                 if (building.GroupNames != groupNames)
                 {
                     building.GroupNames = groupNames;
+                    address.ShouldBeSent = true;
                 }
             }
 
@@ -392,7 +393,7 @@ public class DtekSiteParser : BackgroundService
                 }
                 var readyDay = stringBuilder.ToString();
 
-                var dayofWeek = (int)DateTimeOffset.FromUnixTimeSeconds(long.Parse(date)).ToLocalTime().DayOfWeek;
+                var dayofWeek = (int)ElectricityScheduleTime.ToKyiv(DateTimeOffset.FromUnixTimeSeconds(long.Parse(date))).DayOfWeek;
 
                 // Convert from .NET DayOfWeek enum (Sunday=0, Monday=1, ..., Saturday=6)
                 // to schedule array index (Monday=0, Tuesday=1, ..., Sunday=6)
@@ -525,10 +526,12 @@ public class DtekSiteParser : BackgroundService
 
         var wasUpdated = location.LastUpdated < scheduleUpdateDate;
         bool generateImages = false;
+        bool needsCoverage = false;
         if (!wasUpdated)
         {
             _logger.LogDebug("location was not updated. Last update at {date}", location.LastUpdated);
-            if (await HasMissingImages(dbservice, location))
+            needsCoverage = await dbservice.LatestScheduleNeedsCoverage(location.Id);
+            if (needsCoverage || await HasMissingImages(dbservice, location))
             {
                 generateImages = true;
             }
@@ -588,7 +591,7 @@ public class DtekSiteParser : BackgroundService
                     }
                 }
 
-                if (wasUpdated)
+                if (wasUpdated || needsCoverage)
                 {              
                     await dbservice.Add(new ElectricityHistory()
                     {
@@ -597,13 +600,14 @@ public class DtekSiteParser : BackgroundService
                         GroupId = dbGroup?.Id,
                         LocationId = location.Id,
                         ScheduleDay = image.Date,
+                        LastScheduleDay = image.LastScheduleDay,
                         JobType = GetJobType(image)
                     }, false);
                 }
                 else
                 {
                     var currentJobType = GetJobType(image);
-                    await dbservice.UpdateHistoryImagePath(location.Id, dbGroup?.Id, image.Date, currentJobType, filename, scheduleUpdateTimestamp);
+                    await dbservice.UpdateHistoryImagePath(location.Id, dbGroup?.Id, image.Date, image.LastScheduleDay, currentJobType, filename, scheduleUpdateTimestamp);
                 }
             }
         }

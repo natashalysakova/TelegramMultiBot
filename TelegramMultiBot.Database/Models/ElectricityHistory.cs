@@ -13,6 +13,7 @@ public class ElectricityHistory
     public Guid Id { get; set; }
     public DateTime Updated { get; set; }
     public long ScheduleDay { get; set; }
+    public long? LastScheduleDay { get; set; }
     public required string ImagePath { get; set; }
     public ElectricityJobType JobType { get; set; }
 

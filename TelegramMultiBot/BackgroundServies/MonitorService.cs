@@ -14,6 +14,7 @@ public class MonitorService
     private readonly IServiceProvider _serviceProvider;
 
     public event Action<SendInfo> ReadyToSend = delegate { };
+    public Func<SendInfo, Task<bool>>? SendAddressSchedule { get; set; }
 
     public MonitorService(ILogger<MonitorService> logger, IServiceProvider serviceProvider)
     {
@@ -63,13 +64,14 @@ public class MonitorService
         }, token);
     }
 
-    private async Task CheckAddressJobs()
+    public async Task CheckAddressJobs()
     {
         using var scope = _serviceProvider.CreateScope();
         using var loggerScope = _logger.BeginScope("CheckAddressJobs");
         var dbservice = scope.ServiceProvider.GetRequiredService<IMonitorDataService>();
 
-        var addressJobs = await dbservice.GetAllAddressJobsNeedingToBeSent();
+        var addressJobs = await dbservice.GetActiveAddressJobsWithInfo();
+        var groups = (await dbservice.GetAllGroups()).ToList();
         foreach (var addressJob in addressJobs)
         {
             using var jobScope = _logger.BeginScope("AddressJobId:{jobId}", addressJob.Id);
@@ -77,35 +79,119 @@ public class MonitorService
             {
                 _logger.LogInformation("Processing address job for {city}, {street}, {building}", addressJob.City, addressJob.Street, addressJob.Building);
 
-                var addresInfo = JsonSerializer.Deserialize<BuildingInfo>(addressJob.LastFetchedInfo);
-                var groupNames = string.IsNullOrWhiteSpace(addresInfo.SubType) 
-                    ? (addresInfo.SubTypeReason.Any() ? addresInfo.SubTypeReason : new List<string>())
-                    : new List<string> { addresInfo.SubType };
-                
-                var info = new SendInfo()
+                var addresInfo = JsonSerializer.Deserialize<BuildingInfo>(addressJob.LastFetchedInfo!)
+                    ?? throw new InvalidOperationException("Address information is null");
+                if (addressJob.ShouldBeSent)
                 {
-                    Type = BotMessageType.AddressJobInfo,
-                    ChatId = addressJob.ChatId,
-                    MessageThreadId = addressJob.MessageThreadId,
-                    Filenames = new List<string>(),
-                    Caption = $"🏘 {addressJob.City.Escaped()} {addressJob.Street.Escaped()} {addressJob.Number.Escaped()}\n" +
-                    $"*{string.Join(", ", groupNames.Distinct()).Escaped()}*\n" +
-                    $"🕔 Час початку: *{addresInfo.StartDate.Escaped()}*\n" +
-                    $"⌛️ Орієнтовний час відновлення електроенергії: *{addresInfo.EndDate.Escaped()}*",
-                }; 
+                    var groupNames = string.IsNullOrWhiteSpace(addresInfo.SubType)
+                        ? (addresInfo.SubTypeReason.Any() ? addresInfo.SubTypeReason : new List<string>())
+                        : new List<string> { addresInfo.SubType };
 
-                //info.Caption = EncodeForMarkup(info.Caption);
+                    var info = new SendInfo()
+                    {
+                        Type = BotMessageType.AddressJobInfo,
+                        ChatId = addressJob.ChatId,
+                        MessageThreadId = addressJob.MessageThreadId,
+                        Filenames = new List<string>(),
+                        Caption = $"🏘 {addressJob.City.Escaped()} {addressJob.Street.Escaped()} {addressJob.Number.Escaped()}\n" +
+                        $"*{string.Join(", ", groupNames.Distinct()).Escaped()}*\n" +
+                        $"🕔 Час початку: *{addresInfo.StartDate.Escaped()}*\n" +
+                        $"⌛️ Орієнтовний час відновлення електроенергії: *{addresInfo.EndDate.Escaped()}*",
+                    };
 
-                ReadyToSend?.Invoke(info);
-                addressJob.ShouldBeSent = false;
-                await dbservice.Update(addressJob);
+                    ReadyToSend?.Invoke(info);
+                    addressJob.ShouldBeSent = false;
+                    await dbservice.ApplyChanges();
+                }
+
+                await SendAddressScheduleUpdates(dbservice, addressJob, addresInfo, groups);
             }
             catch (Exception ex)
             {
-                _logger.LogError("Address job error: {message}", ex.Message);
+                _logger.LogError(ex, "Address job error: {message}", ex.Message);
+            }
+        }
+    }
+
+    private async Task SendAddressScheduleUpdates(
+        IMonitorDataService dbservice, AddressJob addressJob, BuildingInfo addressInfo,
+        IReadOnlyCollection<ElectricityGroup> groups)
+    {
+        var groupCodes = addressInfo.SubTypeReason
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (groupCodes.Count == 0)
+        {
+            if (addressJob.LastSentScheduleSnapshots != null)
+            {
+                addressJob.LastSentScheduleSnapshots = null;
+                await dbservice.ApplyChanges();
+            }
+            return;
+        }
+
+        var addressGroups = groups
+            .Where(group => group.LocationRegion == addressJob.Location.Region && groupCodes.Contains(group.GroupCode))
+            .ToList();
+        if (addressGroups.Count != groupCodes.Count)
+        {
+            _logger.LogWarning("Cannot find all schedule groups for address job {id}: {groups}",
+                addressJob.Id, string.Join(", ", groupCodes));
+            return;
+        }
+
+        var previous = string.IsNullOrWhiteSpace(addressJob.LastSentScheduleSnapshots)
+            ? new Dictionary<string, string?>()
+            : JsonSerializer.Deserialize<Dictionary<string, string?>>(addressJob.LastSentScheduleSnapshots)
+                ?? throw new InvalidOperationException("Address schedule snapshots are null");
+        var groupChanged = previous.Count != addressGroups.Count ||
+            addressGroups.Any(group => !previous.ContainsKey(group.GroupCode));
+        var messages = new List<SendInfo>();
+
+        foreach (var group in addressGroups)
+        {
+            if (!groupChanged && previous[group.GroupCode] == group.DataSnapshot)
+            {
+                continue;
+            }
+
+            var images = (await dbservice.GetCurrentScheduleImagesForGroupRegion(
+                group.GroupCode, addressJob.Location.Region, ElectricityJobType.SingleGroup)).ToList();
+            if (images.Count == 0 || images.Any(path => !File.Exists(path)))
+            {
+                _logger.LogWarning("Real schedule images unavailable for address job {id}, group {group}",
+                    addressJob.Id, group.GroupCode);
+                return;
+            }
+
+            messages.Add(new SendInfo
+            {
+                ChatId = addressJob.ChatId,
+                MessageThreadId = addressJob.MessageThreadId,
+                Region = addressJob.Location.Region,
+                IsSingleGroupSchedule = true,
+                Filenames = images,
+                Caption = $"Актуальний графік {addressJob.City} {addressJob.Street} {addressJob.Number} " +
+                    $"{group.GroupName} на {DateTime.Now:dd.MM.yyyy HH:mm}",
+            });
+        }
+
+        foreach (var message in messages)
+        {
+            if (SendAddressSchedule is null || !await SendAddressSchedule(message))
+            {
+                _logger.LogWarning("Failed to send real schedule for address job {id}", addressJob.Id);
+                return;
             }
         }
 
+        if (messages.Count > 0)
+        {
+            addressJob.LastSentScheduleSnapshots = JsonSerializer.Serialize(
+                addressGroups.ToDictionary(group => group.GroupCode, group => group.DataSnapshot));
+            await dbservice.ApplyChanges();
+        }
     }
 
     private string EncodeForMarkup(string caption)

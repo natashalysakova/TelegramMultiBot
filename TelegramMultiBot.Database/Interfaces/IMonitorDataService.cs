@@ -29,6 +29,7 @@ public interface IMonitorDataService
     Task Update<T>(T entity, bool saveChanges = true) where T : class;
     Task<IEnumerable<ElectricityHistory>> DeleteOldHistory(DateTime cutoffDate);
     Task<IEnumerable<string>> GetLatestUpdateFiles(Guid locationId);
+    Task<bool> LatestScheduleNeedsCoverage(Guid locationId);
     Task DeleteHistoryWithMissingFiles(IEnumerable<string> missingFiles);
     Task<SvitlobotData> AddSvitlobotKey(string key, Guid id);
     Task<bool> RemoveSvitlobotKey(string key, Guid id);
@@ -38,7 +39,7 @@ public interface IMonitorDataService
     Task<IEnumerable<Alert>> GetUnresolvedAlerts(int maxFailureCount = 5);
     Task<IEnumerable<Alert>> GetNotResolvedAlertsByLocation(Guid locationId, DateTimeOffset? createdBefore = null);
     Task<IEnumerable<AddressJob>> GetActiveAddresesJobs(Guid locationId);
-    Task<IEnumerable<AddressJob>> GetAllAddressJobsNeedingToBeSent();
+    Task<IEnumerable<AddressJob>> GetActiveAddressJobsWithInfo();
     Task<bool> AddressJobExists(AddressJob job);
     Task<IEnumerable<Alert>> DeleteOldResolvedAlerts(DateTime cutoffDate);
     Task<IEnumerable<string>> GetGroupNamesByCodes(string region, List<string> subTypeReason);
@@ -51,10 +52,10 @@ public interface IMonitorDataService
     Task<IEnumerable<RegionConfigSnapshot>> GetNotProcessedSnapshots();
     Task<int> RemoveProcessedSnapshots();
     Task<T?> Get<T>(Guid id) where T : class;
-    Task UpdateHistoryImagePath(Guid locationId, Guid? groupId, long scheduleDay, ElectricityJobType jobType, string newImagePath, DateTime updated);
+    Task UpdateHistoryImagePath(Guid locationId, Guid? groupId, long scheduleDay, long? lastScheduleDay, ElectricityJobType jobType, string newImagePath, DateTime updated);
 }
 
-public class MonitorDataService(BoberDbContext context) : IMonitorDataService
+public class MonitorDataService(BoberDbContext context, TimeProvider? timeProvider = null) : IMonitorDataService
 {
     public async Task<IEnumerable<ElectricityLocation>> GetLocations()
     {
@@ -254,8 +255,6 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
     public async Task<IEnumerable<string>> GetImagesForJob(Guid id)
     {
         var job = await GetJobsInternal(id).FirstOrDefaultAsync();
-        var todayUnixTime = new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds();
-
         ICollection<ElectricityHistory> history;
 
         switch (job.Type)
@@ -282,9 +281,8 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
 
     }
 
-    private static IEnumerable<string> GetLatestFromHistory(ElectricityJobType jobType, ICollection<ElectricityHistory> history)
+    private IEnumerable<string> GetLatestFromHistory(ElectricityJobType jobType, ICollection<ElectricityHistory> history)
     {
-        var todayUnixTime = new DateTimeOffset(DateTime.Today).ToUnixTimeSeconds();
         var toSend = new List<string>();
 
         var filteredHistory = history
@@ -297,6 +295,22 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
         }
         else
         {
+            var todayUnixTime = ElectricityScheduleTime.StartOfDayUnixTime(
+                (timeProvider ?? TimeProvider.System).GetUtcNow());
+            var latest = filteredHistory
+                .OrderByDescending(x => x.Updated)
+                .ThenByDescending(x => x.CreatedAt)
+                .FirstOrDefault();
+
+            if (latest?.LastScheduleDay is long lastScheduleDay)
+            {
+                if (lastScheduleDay >= todayUnixTime)
+                {
+                    toSend.Add(latest.ImagePath);
+                }
+                return toSend;
+            }
+
             filteredHistory = filteredHistory
                 .Where(x => x.ScheduleDay >= todayUnixTime);
 
@@ -338,6 +352,16 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
             .Where(x => x.LocationId == locationId && x.Updated == latestUpdate)
             .Select(x => x.ImagePath)
             .ToListAsync();
+    }
+
+    public async Task<bool> LatestScheduleNeedsCoverage(Guid locationId)
+    {
+        var latest = await context.ElectricityHistory
+            .Where(x => x.LocationId == locationId && x.JobType == ElectricityJobType.AllGroups)
+            .OrderByDescending(x => x.Updated)
+            .ThenByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync();
+        return latest == null || latest.LastScheduleDay == null;
     }
 
     public async Task DeleteHistoryWithMissingFiles(IEnumerable<string> missingFiles)
@@ -435,10 +459,11 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
             .ToListAsync();
     }
 
-    public async Task<IEnumerable<AddressJob>> GetAllAddressJobsNeedingToBeSent()
+    public async Task<IEnumerable<AddressJob>> GetActiveAddressJobsWithInfo()
     {
         return await context.AddressJobs
-            .Where(x=>x.IsActive && x.ShouldBeSent && x.LastFetchedInfo != null)
+            .Include(x => x.Location)
+            .Where(x => x.IsActive && x.LastFetchedInfo != null)
             .ToListAsync();
     }
 
@@ -566,19 +591,23 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
         return await context.FindAsync<T>(id);
     }
 
-    public async Task UpdateHistoryImagePath(Guid locationId, Guid? groupId, long scheduleDay, ElectricityJobType jobType, string newImagePath, DateTime updated)
+    public async Task UpdateHistoryImagePath(Guid locationId, Guid? groupId, long scheduleDay, long? lastScheduleDay, ElectricityJobType jobType, string newImagePath, DateTime updated)
     {
         var historyRecord = await context.ElectricityHistory
-            .FirstOrDefaultAsync(x => 
+            .Where(x =>
                 x.LocationId == locationId && 
                 x.GroupId == groupId && 
                 x.ScheduleDay == scheduleDay && 
-                x.JobType == jobType);
+                x.JobType == jobType)
+            .OrderByDescending(x => x.Updated)
+            .ThenByDescending(x => x.CreatedAt)
+            .FirstOrDefaultAsync();
 
         if (historyRecord != null)
         {
             historyRecord.ImagePath = newImagePath;
             historyRecord.Updated = updated;
+            historyRecord.LastScheduleDay = lastScheduleDay;
             await Update(historyRecord, false);
         }
         else
@@ -590,6 +619,7 @@ public class MonitorDataService(BoberDbContext context) : IMonitorDataService
                 GroupId = groupId,
                 LocationId = locationId,
                 ScheduleDay = scheduleDay,
+                LastScheduleDay = lastScheduleDay,
                 JobType = jobType
             }, false);
         }

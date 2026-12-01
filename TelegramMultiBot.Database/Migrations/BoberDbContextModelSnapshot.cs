@@ -92,6 +92,9 @@ namespace TelegramMultiBot.Database.Migrations
                     b.Property<string>("LastFetchedInfo")
                         .HasColumnType("longtext");
 
+                    b.Property<string>("LastSentScheduleSnapshots")
+                        .HasColumnType("longtext");
+
                     b.Property<Guid>("LocationId")
                         .HasColumnType("char(36)");
 
@@ -290,6 +293,9 @@ namespace TelegramMultiBot.Database.Migrations
 
                     b.Property<int>("JobType")
                         .HasColumnType("int");
+
+                    b.Property<long?>("LastScheduleDay")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid>("LocationId")
                         .HasColumnType("char(36)");

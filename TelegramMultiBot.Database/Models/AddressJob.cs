@@ -12,6 +12,7 @@ public class AddressJob
 
     public string? LastFetchedInfo { get; set; }
     public bool ShouldBeSent { get; set; }
+    public string? LastSentScheduleSnapshots { get; set; }
     public long ChatId { get; set; }
     public int? MessageThreadId { get; set; }
 
