@@ -25,8 +25,7 @@ public static class ScheduleComparisonService
         if (string.IsNullOrEmpty(snapshot))
             return;
 
-        var days = JsonSerializer.Deserialize<Dictionary<DateOnly, Dictionary<int, ScheduleStatus>>>(snapshot)
-            ?? throw new JsonException("Schedule snapshot is null");
+        var days = ReadSnapshot(snapshot);
 
         foreach (var day in schedule.RealSchedule)
         {
@@ -44,6 +43,38 @@ public static class ScheduleComparisonService
             }
         }
     }
+
+    public static string? AdvancePreviousSnapshot(string currentSnapshot, string? oldSnapshot, string? previousSnapshot)
+    {
+        if (string.IsNullOrEmpty(oldSnapshot))
+            return null;
+
+        var current = ReadSnapshot(currentSnapshot);
+        var old = ReadSnapshot(oldSnapshot);
+        var previous = string.IsNullOrEmpty(previousSnapshot)
+            ? new Dictionary<DateOnly, Dictionary<int, ScheduleStatus>>()
+            : ReadSnapshot(previousSnapshot);
+        var result = new Dictionary<DateOnly, Dictionary<int, ScheduleStatus>>();
+
+        foreach (var (date, currentStatuses) in current)
+        {
+            if (!old.TryGetValue(date, out var oldStatuses))
+                continue;
+
+            var changed = oldStatuses.Count != currentStatuses.Count
+                || oldStatuses.Any(item => !currentStatuses.TryGetValue(item.Key, out var status) || status != item.Value);
+            if (changed)
+                result[date] = oldStatuses;
+            else if (previous.TryGetValue(date, out var previousStatuses))
+                result[date] = previousStatuses;
+        }
+
+        return result.Count == 0 ? null : JsonSerializer.Serialize(result);
+    }
+
+    private static Dictionary<DateOnly, Dictionary<int, ScheduleStatus>> ReadSnapshot(string snapshot) =>
+        JsonSerializer.Deserialize<Dictionary<DateOnly, Dictionary<int, ScheduleStatus>>>(snapshot)
+        ?? throw new JsonException("Schedule snapshot is null");
 
     private static ZoneChangeType Compare(ScheduleStatus previous, ScheduleStatus current, bool firstHalf)
     {

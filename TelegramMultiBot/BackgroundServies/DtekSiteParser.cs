@@ -564,6 +564,19 @@ public class DtekSiteParser : BackgroundService
 
         if (generateImages)
         {
+            var changes = schedule.RealSchedule
+                .SelectMany(day => day.Statuses.Values)
+                .SelectMany(statuses => statuses)
+                .SelectMany(status => new[] { status.FirstHalfChange, status.SecondHalfChange })
+                .ToList();
+            _logger.LogInformation(
+                "Schedule comparison for {region}: {groupsWithBaseline}/{groups} groups have a previous snapshot; {restored} restored and {removed} removed half-hour periods",
+                location.Region,
+                groupCache.Values.Count(group => !string.IsNullOrEmpty(group?.PreviousScheduleSnapshot)),
+                schedule.Groups.Count,
+                changes.Count(change => change == ZoneChangeType.LightRestored),
+                changes.Count(change => change == ZoneChangeType.LightRemoved));
+
             var images = await scheduleImageGenerator.GenerateAllImages(schedule);
 
             var updatedGroups = new HashSet<string>();
@@ -647,16 +660,19 @@ public class DtekSiteParser : BackgroundService
             if (dbGroup == null)
                 continue;
 
-            var previousSnapshot = wasUpdated ? dbGroup.ScheduleSnapshot : dbGroup.PreviousScheduleSnapshot;
+            var currentSnapshot = ScheduleComparisonService.CreateSnapshot(schedule, group.Id);
+            var previousSnapshot = wasUpdated
+                ? ScheduleComparisonService.AdvancePreviousSnapshot(currentSnapshot, dbGroup.ScheduleSnapshot, dbGroup.PreviousScheduleSnapshot)
+                : dbGroup.PreviousScheduleSnapshot;
             if (generateImages)
                 ScheduleComparisonService.ApplySnapshot(schedule, group.Id, previousSnapshot);
 
             if (wasUpdated)
-                dbGroup.PreviousScheduleSnapshot = dbGroup.ScheduleSnapshot;
+                dbGroup.PreviousScheduleSnapshot = previousSnapshot;
 
             if (wasUpdated || dbGroup.ScheduleSnapshot == null)
             {
-                dbGroup.ScheduleSnapshot = ScheduleComparisonService.CreateSnapshot(schedule, group.Id);
+                dbGroup.ScheduleSnapshot = currentSnapshot;
                 await dbservice.Update(dbGroup, false);
             }
         }

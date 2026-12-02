@@ -101,6 +101,51 @@ public class ScheduleComparisonServiceTests
         Assert.AreEqual(ZoneChangeType.LightRestored, regenerated.RealSchedule[0].Statuses["1"].First().FirstHalfChange);
     }
 
+    [TestMethod]
+    public async Task ParserPreservesChangesForEachDateAcrossUnrelatedUpdates()
+    {
+        var date = new DateTime(2026, 12, 2);
+        var dbGroup = new ElectricityGroup
+        {
+            LocationRegion = "region", GroupCode = "1", GroupName = "Group 1", DataSnapshot = null
+        };
+        var db = new Mock<IMonitorDataService>();
+        db.Setup(x => x.GetGroupByCodeAndLocationRegion("region", "1", false)).ReturnsAsync(dbGroup);
+        var method = typeof(DtekSiteParser).GetMethod("PrepareScheduleComparisons", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        Schedule TwoDays(ScheduleStatus firstDay, ScheduleStatus secondDay)
+        {
+            var schedule = CreateSchedule(date, "1", firstDay);
+            schedule.RealSchedule.Add(CreateSchedule(date.AddDays(1), "1", secondDay).RealSchedule[0]);
+            return schedule;
+        }
+
+        async Task Prepare(Schedule schedule)
+        {
+            await (Task)method.Invoke(null, [db.Object, schedule, "region", true, true])!;
+        }
+
+        await Prepare(TwoDays(ScheduleStatus.no, ScheduleStatus.yes));
+        var firstUpdate = TwoDays(ScheduleStatus.yes, ScheduleStatus.yes);
+        await Prepare(firstUpdate);
+        Assert.AreEqual(ZoneChangeType.LightRestored, firstUpdate.RealSchedule[0].Statuses["1"].First().FirstHalfChange);
+
+        var secondUpdate = TwoDays(ScheduleStatus.yes, ScheduleStatus.no);
+        await Prepare(secondUpdate);
+        Assert.AreEqual(ZoneChangeType.LightRestored, secondUpdate.RealSchedule[0].Statuses["1"].First().FirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, secondUpdate.RealSchedule[1].Statuses["1"].First().FirstHalfChange);
+
+        var unchangedUpdate = TwoDays(ScheduleStatus.yes, ScheduleStatus.no);
+        await Prepare(unchangedUpdate);
+        Assert.AreEqual(ZoneChangeType.LightRestored, unchangedUpdate.RealSchedule[0].Statuses["1"].First().FirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, unchangedUpdate.RealSchedule[1].Statuses["1"].First().FirstHalfChange);
+
+        var changedAgain = TwoDays(ScheduleStatus.no, ScheduleStatus.no);
+        await Prepare(changedAgain);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, changedAgain.RealSchedule[0].Statuses["1"].First().FirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, changedAgain.RealSchedule[1].Statuses["1"].First().FirstHalfChange);
+    }
+
     private static Schedule CreateSchedule(DateTime date, string group, params ScheduleStatus[] statuses) => new()
     {
         Updated = date,
