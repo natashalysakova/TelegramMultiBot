@@ -20,7 +20,8 @@ WORKDIR /src
 COPY ["nuget.config", "."]
 COPY ["TelegramMultiBot/TelegramMultiBot.csproj", "TelegramMultiBot/"]
 COPY ["TelegramMultiBot.Database/TelegramMultiBot.Database.csproj", "TelegramMultiBot.Database/"]
-COPY ["DtekParsers/DtekParsers.csproj", "DtekParsers/"]
+COPY ["TelegramMultiBot.Core/TelegramMultiBot.Core.csproj", "TelegramMultiBot.Core/"]
+COPY ["TelegramMultiBot.Svitlo/TelegramMultiBot.Svitlo.csproj", "TelegramMultiBot.Svitlo/"]
 COPY ["VideoDownloader/VideoDownloader.csproj", "VideoDownloader/"]
 RUN dotnet restore "./TelegramMultiBot/TelegramMultiBot.csproj"
 COPY . .

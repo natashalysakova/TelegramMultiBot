@@ -19,6 +19,7 @@ using TelegramMultiBot.Database.Models;
 using TelegramMultiBot.Database.Services;
 using TelegramMultiBot.ImageGeneration;
 using TelegramMultiBot.MessageCache;
+using TelegramMultiBot.Svitlo;
 using VideoDownloader;
 using ServiceKeyAttribute = TelegramMultiBot.Commands.ServiceKeyAttribute;
 
@@ -196,6 +197,7 @@ internal class Program
         _ = serviceCollection.AddSingleton<ImageGenearatorQueue>();
         _ = serviceCollection.AddSingleton<IMessageCacheService, InMemoryMessageCacheService>();
         _ = serviceCollection.AddSingleton<MonitorService>();
+        _ = serviceCollection.AddSingleton<TelegramScheduleSender>();
         _ = serviceCollection.AddSingleton<IDtekSiteParserService, DtekSiteParserService>();
 
         _ = RegisterMyServices<IDialogHandler>(serviceCollection);
@@ -260,7 +262,7 @@ internal class Program
     private static IEnumerable<Type> GetTypes<T>()
     {
         var type = typeof(T);
-        return AppDomain.CurrentDomain.GetAssemblies()
+        return new[] { typeof(Program).Assembly, typeof(DtekSiteParser).Assembly }
             .SelectMany(s => s.GetTypes())
             .Where(p => type.IsAssignableFrom(p) && !p.IsAbstract);
     }

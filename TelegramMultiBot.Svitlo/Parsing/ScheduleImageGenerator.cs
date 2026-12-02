@@ -131,7 +131,10 @@ public class ScheduleImageGenerator
     {
         var doc = new HtmlDocument();
 
-        doc.Load("Templates/template.html");
+        var templatesDirectory = File.Exists(Path.Combine("Templates", "template.html"))
+            ? "Templates"
+            : Path.Combine(AppContext.BaseDirectory, "Templates");
+        doc.Load(Path.Combine(templatesDirectory, "template.html"));
 
         // Find all stylesheet link tags and inline their CSS
         var cssBuilder = new System.Text.StringBuilder();
@@ -147,7 +150,7 @@ public class ScheduleImageGenerator
                 if (!string.IsNullOrEmpty(href))
                 {
                     // Resolve the file path (assume relative to Templates directory)
-                    var cssPath = Path.Combine("Templates", href);
+                    var cssPath = Path.Combine(templatesDirectory, href);
                     
                     if (File.Exists(cssPath))
                     {

@@ -7,15 +7,16 @@ using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
+using TelegramMultiBot;
 using TelegramMultiBot.BackgroundServies;
 using TelegramMultiBot.Commands;
 using TelegramMultiBot.Commands.Interfaces;
 using TelegramMultiBot.Database.DTO;
 using TelegramMultiBot.Database.Interfaces;
 using TelegramMultiBot.Database.Models;
-using TelegramMultiBot.ImageCompare;
 using TelegramMultiBot.ImageGeneration;
 using TelegramMultiBot.MessageCache;
+using TelegramMultiBot.Svitlo;
 
 internal class BotService(
     TelegramBotClient client,
@@ -28,9 +29,14 @@ internal class BotService(
     MonitorService monitorService,
     IAssistantDataService assistantDataService,
     IMessageCacheService messageCacheService,
-    DtekSiteParser dtekSiteParser) : BackgroundService
+    DtekSiteParser dtekSiteParser,
+    TelegramScheduleSender scheduleSender) : BackgroundService
 {
-    public static string? BotName;
+    public static string? BotName
+    {
+        get => BotIdentity.BotName;
+        set => BotIdentity.BotName = value;
+    }
     private System.Timers.Timer? _timer;
 
 
@@ -39,10 +45,10 @@ internal class BotService(
         jobManager.Run(stoppingToken);
         jobManager.ReadyToSend += JobManager_ReadyToSend;
 
-        monitorService.ReadyToSend += MonitorService_ReadyToSend;
-        monitorService.SendAddressSchedule = info => SendMonitorInfo(info, requireAllImages: true);
+        monitorService.ReadyToSend += scheduleSender.ReadyToSend;
+        monitorService.SendAddressSchedule = scheduleSender.SendAddressSchedule;
         monitorService.Run(stoppingToken);
-        dtekSiteParser.ReadyToSend += MonitorService_ReadyToSend;
+        dtekSiteParser.ReadyToSend += scheduleSender.ReadyToSend;
 
         imageGenearatorQueue.Run(stoppingToken);
         imageGenearatorQueue.JobFinished += ImageGenearatorQueue_JobFinished;
@@ -156,102 +162,6 @@ internal class BotService(
             }
         }
         return commandList;
-    }
-
-    private async void MonitorService_ReadyToSend(SendInfo info)
-    {
-        await SendMonitorInfo(info);
-    }
-
-    private async Task<bool> SendMonitorInfo(SendInfo info, bool requireAllImages = false)
-    {
-        if (info is { Type: BotMessageType.Alert or BotMessageType.AddressJobInfo})
-        {
-            try
-            {
-                await client.SendMessage(info.ChatId, info.Caption, messageThreadId: info.MessageThreadId, parseMode: ParseMode.MarkdownV2);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "{message}", ex.Message);
-                return false;
-            }
-        }
-
-
-        var streams = new List<Stream>();
-        try
-        {
-            List<IAlbumInputMedia> media = new List<IAlbumInputMedia>();
-            InputFile? singleImage = null;
-            var sendAsDocument = string.Equals(info.Region, "kem", StringComparison.OrdinalIgnoreCase)
-                && !info.IsSingleGroupSchedule;
-            foreach (var image in info.Filenames.Take(10))
-            {
-                logger.LogDebug("sending new schedule: {chatId} {message}", info.ChatId, image);
-
-                if (!System.IO.File.Exists(image))
-                {
-                    logger.LogWarning("file {image} not found, skipping", image);
-                    continue;
-                }
-
-                var stream = System.IO.File.OpenRead(image);
-                streams.Add(stream);
-                var inputFile = InputFile.FromStream(stream, Path.GetFileName(image));
-                singleImage = inputFile;
-                IAlbumInputMedia mediaItem = sendAsDocument
-                    ? new InputMediaDocument(inputFile) { Caption = info.Caption }
-                    : new InputMediaPhoto(inputFile) { Caption = info.Caption };
-                media.Add(mediaItem);
-            }
-
-            if (media.Count > 0)
-            {
-                if (requireAllImages && media.Count != info.Filenames.Count)
-                {
-                    logger.LogWarning("Not all schedule images are available for chat {chatId}", info.ChatId);
-                    return false;
-                }
-                if (requireAllImages && media.Count == 1 && singleImage != null)
-                {
-                    await client.SendPhoto(info.ChatId, singleImage, caption: info.Caption, messageThreadId: info.MessageThreadId);
-                }
-                else
-                {
-                    await client.SendMediaGroup(info.ChatId, media, messageThreadId: info.MessageThreadId);
-                }
-                return true;
-            }
-            else
-            {
-                if (requireAllImages)
-                {
-                    return false;
-                }
-                await client.SendMessage(info.ChatId, "Не маю графіків. Сподваюся расія розпалась :3", messageThreadId: info.MessageThreadId);
-                return false;
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "{message}", ex.Message);
-            if (ex.Message.Contains("chat not found") || ex.Message.Contains("PEER_ID_INVALID") || ex.Message.Contains("bot was kicked from the group chat"))
-            {
-                await monitorService.DisableJob(info.ChatId, ex.Message);
-                logger.LogWarning("Removing all jobs for {id}", info.ChatId);
-            }
-            return false;
-        }
-        finally
-        {
-            foreach (var stream in streams)
-            {
-                stream.Close();
-                stream.Dispose();
-            }
-        }
     }
 
     private async void ImageGenearatorQueue_JobInQueue(JobInfo info)
