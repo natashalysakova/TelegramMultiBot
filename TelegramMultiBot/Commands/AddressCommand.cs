@@ -1,9 +1,11 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
 using TelegramMultiBot.BackgroundServies;
 using TelegramMultiBot.Commands.Interfaces;
+using TelegramMultiBot.Database;
 using TelegramMultiBot.Database.Interfaces;
+using TelegramMultiBot.Database.Models;
 
 namespace TelegramMultiBot.Commands;
 
@@ -14,6 +16,8 @@ internal class AddressCommand(
         MonitorService monitorService,
         ILogger<AddressCommand> logger) : BaseCommand, ICallbackHandler, IInlineQueryHandler
 {
+    private const int SelectionPageSize = 10;
+
     public override bool CanHandle(InlineQuery query)
     {
         return query.Query.StartsWith("address|");
@@ -23,6 +27,25 @@ internal class AddressCommand(
     public async override Task Handle(Message message)
     {
         var split = message.Text.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (split.Length == 1 && message.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 1)
+        {
+            var keyboard = new InlineKeyboardMarkup(new[]
+            {
+                new[]
+                {
+                    InlineKeyboardButton.WithCallbackData("Додати адресу", "address|add"),
+                    InlineKeyboardButton.WithCallbackData("Мої адреси", "address|list")
+                }
+            });
+
+            await client.SendMessageAsync(
+                message.Chat.Id,
+                "Виберіть дію:",
+                replyMarkup: keyboard,
+                messageThreadId: message.MessageThreadId);
+            return;
+        }
+
         // possible options
         // /command region city street building <optional chatId>
         // /command region street building <optional chatId> - for KEM ONLY
@@ -31,7 +54,7 @@ internal class AddressCommand(
         {
             await client.SendMessageAsync(
                 message.Chat.Id, 
-                $"Невірний формат команди. Використання:\n{format}",
+                $"Напишіть /address, щоб вибрати адресу зі списку.\nДля ручного введення використовуйте:\n{format}",
                 messageThreadId: message.MessageThreadId);
             return;
         }
@@ -57,54 +80,350 @@ internal class AddressCommand(
  
         var messageThread = chatId == message.Chat.Id ? message.MessageThreadId : null;
         await monitorService.AddAddressJob(chatId, region, city, street, building, messageThread);
-        await client.SendMessageAsync(message.Chat, "Addres job saved", messageThreadId: messageThread);
-        return;
+        await client.SendMessageAsync(message.Chat, "Адресне завдання збережено.", messageThreadId: messageThread);
+    }
 
-        var keyboad = new InlineKeyboardMarkup()
+    public async Task HandleCallback(CallbackQuery callbackQuery)
+    {
+        var data = callbackQuery.Data ?? string.Empty;
+        var callbackParts = data.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (callbackQuery.Message is not Message message)
         {
-            InlineKeyboard = new InlineKeyboardButton[][]
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Не вдалося визначити чат.", true);
+            return;
+        }
+
+        if (callbackParts.Length < 2)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Недійсний вибір.", true);
+            return;
+        }
+
+        switch (callbackParts[1])
+        {
+            case "list":
+                await client.AnswerCallbackQueryAsync(callbackQuery.Id);
+                await UpdateAddressJobs(message);
+                break;
+            case "unsub" when callbackParts.Length == 3:
+                await Unsubscribe(callbackQuery, message, callbackParts[2]);
+                break;
+            case "add":
+                await client.AnswerCallbackQueryAsync(callbackQuery.Id);
+                await ShowRegions(message);
+                break;
+            case "r" when callbackParts.Length == 3:
+                await ShowCities(callbackQuery, message, callbackParts[2], 0);
+                break;
+            case "cp" when callbackParts.Length == 4 && int.TryParse(callbackParts[3], out var cityPage):
+                await ShowCities(callbackQuery, message, callbackParts[2], cityPage);
+                break;
+            case "c" when callbackParts.Length == 3 && Guid.TryParse(callbackParts[2], out var cityId):
+                await SelectCity(callbackQuery, message, cityId);
+                break;
+            case "sp" when callbackParts.Length == 4
+                && Guid.TryParse(callbackParts[2], out var streetPageCityId)
+                && int.TryParse(callbackParts[3], out var streetPage):
+                await ShowStreets(callbackQuery, message, streetPageCityId, streetPage);
+                break;
+            case "s" when callbackParts.Length == 3 && Guid.TryParse(callbackParts[2], out var streetId):
+                await SelectStreet(callbackQuery, message, streetId);
+                break;
+            case "bp" when callbackParts.Length == 4
+                && Guid.TryParse(callbackParts[2], out var buildingPageStreetId)
+                && int.TryParse(callbackParts[3], out var buildingPage):
+                await ShowBuildings(callbackQuery, message, buildingPageStreetId, buildingPage);
+                break;
+            case "b" when callbackParts.Length == 3 && Guid.TryParse(callbackParts[2], out var buildingId):
+                await SelectBuilding(callbackQuery, message, buildingId);
+                break;
+            default:
+                await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Недійсний вибір.", true);
+                break;
+        }
+    }
+
+    private async Task ShowRegions(Message message)
+    {
+        var keyboard = new InlineKeyboardMarkup(new[]
+        {
+            new[]
             {
-                new InlineKeyboardButton[]
+                InlineKeyboardButton.WithCallbackData("м. Київ", "address|r|kem"),
+                InlineKeyboardButton.WithCallbackData("Київська область", "address|r|krem")
+            },
+            new[] { InlineKeyboardButton.WithCallbackData("Скасувати", "address|list") }
+        });
+
+        await client.EditMessageTextAsync(message, "Оберіть регіон:", keyboard);
+    }
+
+    private async Task UpdateAddressJobs(Message message)
+    {
+        var addressJobs = await dataService.GetActiveAddressJobs(message.Chat.Id);
+        if (!addressJobs.Any())
+        {
+            await client.EditMessageTextAsync(
+                message,
+                "У цьому чаті немає активних адресних завдань.",
+                new InlineKeyboardMarkup(new[]
+                {
+                    new[] { InlineKeyboardButton.WithCallbackData("Додати адресу", "address|add") }
+                }));
+            return;
+        }
+
+        var buttons = addressJobs.Select(job => new[]
+        {
+            InlineKeyboardButton.WithCallbackData(
+                $"❌ {job.City}, {job.Street}, {job.Number}",
+                $"address|unsub|{job.Id}")
+        }).ToArray();
+
+        await client.EditMessageTextAsync(
+            message,
+            "Ваші активні адресні завдання (натисніть, щоб відписатися):",
+            new InlineKeyboardMarkup(buttons));
+    }
+
+    private async Task ShowCities(CallbackQuery callbackQuery, Message message, string region, int page)
+    {
+        var location = await dataService.GetLocationByRegion(region);
+        if (location is null)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Регіон не знайдено.", true);
+            return;
+        }
+
+        var cities = (await dataService.GetAvailableCitiesByRegionAndPartialName(region, string.Empty))
+            .OrderBy(city => city.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        await client.AnswerCallbackQueryAsync(callbackQuery.Id);
+
+        if (cities.Count == 0)
+        {
+            await client.EditMessageTextAsync(
+                message,
+                "У цьому регіоні поки немає доступних міст.",
+                new InlineKeyboardMarkup(new[]
+                {
+                    new[] { InlineKeyboardButton.WithCallbackData("Назад", "address|add") }
+                }));
+            return;
+        }
+
+        var totalPages = (cities.Count + SelectionPageSize - 1) / SelectionPageSize;
+        page = Math.Clamp(page, 0, totalPages - 1);
+        var keyboard = BuildPagedKeyboard(
+            cities,
+            page,
+            city => InlineKeyboardButton.WithCallbackData(city.Name, $"address|c|{city.Id}"),
+            currentPage => $"address|cp|{region}|{currentPage}",
+            "address|add");
+        await client.EditMessageTextAsync(message, $"Оберіть місто ({page + 1}/{totalPages}):", keyboard);
+    }
+
+    private async Task SelectCity(CallbackQuery callbackQuery, Message message, Guid cityId)
+    {
+        var city = await dataService.Get<City>(cityId);
+        if (city is null)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Місто не знайдено.", true);
+            return;
+        }
+
+        await client.AnswerCallbackQueryAsync(callbackQuery.Id);
+        await ShowStreets(message, city, 0);
+    }
+
+    private async Task ShowStreets(CallbackQuery callbackQuery, Message message, Guid cityId, int page)
+    {
+        var city = await dataService.Get<City>(cityId);
+        if (city is null)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Місто не знайдено.", true);
+            return;
+        }
+
+        await client.AnswerCallbackQueryAsync(callbackQuery.Id);
+        await ShowStreets(message, city, page);
+    }
+
+    private async Task ShowStreets(Message message, City city, int page)
+    {
+        var streets = (await dataService.GetAvailableStreetsByCity(city.Id))
+            .OrderBy(street => street.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var location = await dataService.Get<ElectricityLocation>(city.LocationId);
+        var backCallback = location is null ? "address|add" : $"address|r|{location.Region}";
+
+        if (streets.Count == 0)
+        {
+            await client.EditMessageTextAsync(
+                message,
+                $"Для міста {city.Name} немає доступних вулиць.",
+                new InlineKeyboardMarkup(new[]
+                {
+                    new[] { InlineKeyboardButton.WithCallbackData("Назад", backCallback) }
+                }));
+            return;
+        }
+
+        var totalPages = (streets.Count + SelectionPageSize - 1) / SelectionPageSize;
+        page = Math.Clamp(page, 0, totalPages - 1);
+        var keyboard = BuildPagedKeyboard(
+            streets,
+            page,
+            street => InlineKeyboardButton.WithCallbackData(street.Name, $"address|s|{street.Id}"),
+            currentPage => $"address|sp|{city.Id}|{currentPage}",
+            backCallback);
+        await client.EditMessageTextAsync(message, $"Оберіть вулицю в місті {city.Name} ({page + 1}/{totalPages}):", keyboard);
+    }
+
+    private async Task SelectStreet(CallbackQuery callbackQuery, Message message, Guid streetId)
+    {
+        var street = await dataService.Get<Street>(streetId);
+        if (street is null)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Вулицю не знайдено.", true);
+            return;
+        }
+
+        await client.AnswerCallbackQueryAsync(callbackQuery.Id);
+        await ShowBuildings(message, street, 0);
+    }
+
+    private async Task ShowBuildings(CallbackQuery callbackQuery, Message message, Guid streetId, int page)
+    {
+        var street = await dataService.Get<Street>(streetId);
+        if (street is null)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Вулицю не знайдено.", true);
+            return;
+        }
+
+        await client.AnswerCallbackQueryAsync(callbackQuery.Id);
+        await ShowBuildings(message, street, page);
+    }
+
+    private async Task ShowBuildings(Message message, Street street, int page)
+    {
+        var buildings = (await dataService.GetAvailableBuildingsByStreet(street.Id))
+            .OrderBy(building => building.Number, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var city = await dataService.Get<City>(street.CityId);
+
+        if (buildings.Count == 0)
+        {
+            await client.EditMessageTextAsync(
+                message,
+                $"Для вулиці {street.Name} немає доступних будинків.",
+                new InlineKeyboardMarkup(new[]
+                {
+                    new[] { InlineKeyboardButton.WithCallbackData("Назад", $"address|sp|{street.CityId}|0") }
+                }));
+            return;
+        }
+
+        var totalPages = (buildings.Count + SelectionPageSize - 1) / SelectionPageSize;
+        page = Math.Clamp(page, 0, totalPages - 1);
+        var keyboard = BuildPagedKeyboard(
+            buildings,
+            page,
+            building => InlineKeyboardButton.WithCallbackData(building.Number, $"address|b|{building.Id}"),
+            currentPage => $"address|bp|{street.Id}|{currentPage}",
+            $"address|sp|{street.CityId}|0");
+        var cityName = city?.Name ?? "місті";
+        await client.EditMessageTextAsync(message, $"Оберіть будинок: {street.Name}, {cityName} ({page + 1}/{totalPages}):", keyboard);
+    }
+
+    private async Task SelectBuilding(CallbackQuery callbackQuery, Message message, Guid buildingId)
+    {
+        var building = await dataService.Get<Building>(buildingId);
+        var street = building is null ? null : await dataService.Get<Street>(building.StreetId);
+        var city = street is null ? null : await dataService.Get<City>(street.CityId);
+        var location = city is null ? null : await dataService.Get<ElectricityLocation>(city.LocationId);
+        if (building is null || street is null || city is null || location is null)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Не вдалося знайти адресу.", true);
+            return;
+        }
+
+        await monitorService.AddAddressJob(
+            message.Chat.Id,
+            location.Region,
+            city.Name,
+            street.Name,
+            building.Number,
+            message.MessageThreadId);
+
+        await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Адресу додано");
+        await client.EditMessageTextAsync(
+            message,
+            $"✅ Адресне завдання додано: {city.Name}, {street.Name}, {building.Number}",
+            new InlineKeyboardMarkup(new[]
+            {
+                new[]
                 {
                     InlineKeyboardButton.WithCallbackData("Додати адресу", "address|add"),
                     InlineKeyboardButton.WithCallbackData("Мої адреси", "address|list")
                 }
-            }
-        };
-
-        await client.SendMessageAsync(
-            message.Chat.Id,
-            "Виберіть дію:",
-            replyMarkup: keyboad,
-            messageThreadId: message.MessageThreadId);
+            }));
     }
 
-    public Task HandleCallback(CallbackQuery callbackQuery)
+    private async Task Unsubscribe(CallbackQuery callbackQuery, Message message, string jobIdText)
     {
-        var callbackHandler = GetHandler(callbackQuery.Data);
-        if (callbackHandler != null)
+        if (!Guid.TryParse(jobIdText, out var jobId))
         {
-            return callbackHandler.Handle(callbackQuery);
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Некоректне адресне завдання.", true);
+            return;
         }
 
-        return client.AnswerCallbackQueryAsync(callbackQuery.Id);
+        var deactivated = await dataService.DeactivateAddressJob(jobId, message.Chat.Id);
+        if (!deactivated)
+        {
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Адресне завдання не знайдено або вже вимкнене.", true);
+            return;
+        }
+
+        await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Відписку оформлено");
+        await UpdateAddressJobs(message);
     }
 
-    private IAddressCallbackHandler? GetHandler(string data)
+    private static InlineKeyboardMarkup BuildPagedKeyboard<T>(
+        IReadOnlyList<T> items,
+        int page,
+        Func<T, InlineKeyboardButton> itemButton,
+        Func<int, string> pageCallback,
+        string backCallback)
     {
-        var lastStep = data?.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
-        if(lastStep != null && lastStep.Contains('='))
+        var totalPages = Math.Max(1, (items.Count + SelectionPageSize - 1) / SelectionPageSize);
+        page = Math.Clamp(page, 0, totalPages - 1);
+        var rows = items
+            .Skip(page * SelectionPageSize)
+            .Take(SelectionPageSize)
+            .Select(item => new List<InlineKeyboardButton> { itemButton(item) })
+            .ToList();
+        var navigation = new List<InlineKeyboardButton>();
+
+        if (page > 0)
         {
-            lastStep = lastStep.Split('=')[0];
+            navigation.Add(InlineKeyboardButton.WithCallbackData("⬅️ Назад", pageCallback(page - 1)));
         }
-        return lastStep switch
+        if (page < totalPages - 1)
         {
-            "add" => new AddAddressHandler(client),
-            "r" => new SelectStreetHandler(client, dataService),
-            "s" => new SelectBuildingHandler(client, dataService),
-            "b" => new ChatSelectorHandler(),
-            "c" => new ConfirmAddressHandler(client, dataService),
-        };
+            navigation.Add(InlineKeyboardButton.WithCallbackData("Далі ➡️", pageCallback(page + 1)));
+        }
+        if (navigation.Count > 0)
+        {
+            rows.Add(navigation);
+        }
+        rows.Add(new List<InlineKeyboardButton>
+        {
+            InlineKeyboardButton.WithCallbackData("⬅️ Назад", backCallback)
+        });
+
+        return new InlineKeyboardMarkup(rows);
     }
 
     public async Task HandleInlineQuery(InlineQuery inlineQuery)
@@ -192,92 +511,3 @@ internal class AddressCommand(
         }  
     }
 }
-
-    interface IAddressCallbackHandler
-    {
-        Task Handle(CallbackQuery callbackQuery);
-    }
-    class AddAddressHandler(TelegramClientWrapper client) : IAddressCallbackHandler
-    {
-        public async Task Handle(CallbackQuery callbackQuery)
-        {
-            var replyMarkup = new InlineKeyboardMarkup(new InlineKeyboardButton[][]
-            {
-                new InlineKeyboardButton[]
-                {
-                    InlineKeyboardButton.WithSwitchInlineQueryCurrentChat("М.Київ", "address|r=kem|c="),
-                    InlineKeyboardButton.WithSwitchInlineQueryCurrentChat("Київська область", "address|r=krem|c=")
-                }
-            });
-            await client.SendMessageAsync(
-                callbackQuery.Message!.Chat.Id,
-                "Оберіть регіон:",
-                replyMarkup: replyMarkup,
-                messageThreadId: callbackQuery.Message.MessageThreadId);
-        }
-}
-
-    class SelectStreetHandler : IAddressCallbackHandler
-    {
-        private TelegramClientWrapper client;
-        private IMonitorDataService dataService;
-
-        public SelectStreetHandler(TelegramClientWrapper client, IMonitorDataService dataService)
-        {
-            this.client = client;
-            this.dataService = dataService;
-        }
-
-        public Task Handle(CallbackQuery callbackQuery)
-        {
-            var keyboad = new ForceReplyMarkup
-            {
-                Selective = true,
-                InputFieldPlaceholder = "Введіть назву вулиці",
-            };
-            return client.SendMessageAsync(
-                callbackQuery.Message!.Chat.Id,
-                "Введіть назву вулиці:",
-                replyMarkup: keyboad,
-                messageThreadId: callbackQuery.Message.MessageThreadId);
-        }
-    }
-    class SelectBuildingHandler : IAddressCallbackHandler
-{
-        private TelegramClientWrapper client;
-        private IMonitorDataService dataService;
-
-        public SelectBuildingHandler(TelegramClientWrapper client, IMonitorDataService dataService)
-        {
-            this.client = client;
-            this.dataService = dataService;
-        }
-
-        public Task Handle(CallbackQuery callbackQuery)
-        {
-            throw new NotImplementedException();
-        }
-    }
-class ConfirmAddressHandler : IAddressCallbackHandler
-{
-        private TelegramClientWrapper client;
-        private IMonitorDataService dataService;
-
-        public ConfirmAddressHandler(TelegramClientWrapper client, IMonitorDataService dataService)
-        {
-            this.client = client;
-            this.dataService = dataService;
-        }
-
-        public Task Handle(CallbackQuery callbackQuery)
-        {
-            throw new NotImplementedException();
-        }
-    }
-    class ChatSelectorHandler : IAddressCallbackHandler
-    {
-        public Task Handle(CallbackQuery callbackQuery)
-        {
-            throw new NotImplementedException();
-        }
-    }

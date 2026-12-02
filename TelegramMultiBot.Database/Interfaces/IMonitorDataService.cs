@@ -40,12 +40,16 @@ public interface IMonitorDataService
     Task<IEnumerable<Alert>> GetNotResolvedAlertsByLocation(Guid locationId, DateTimeOffset? createdBefore = null);
     Task<IEnumerable<AddressJob>> GetActiveAddresesJobs(Guid locationId);
     Task<IEnumerable<AddressJob>> GetActiveAddressJobsWithInfo();
+    Task<IEnumerable<AddressJob>> GetActiveAddressJobs(long chatId);
+    Task<bool> DeactivateAddressJob(Guid jobId, long chatId);
     Task<bool> AddressJobExists(AddressJob job);
     Task<IEnumerable<Alert>> DeleteOldResolvedAlerts(DateTime cutoffDate);
     Task<IEnumerable<string>> GetGroupNamesByCodes(string region, List<string> subTypeReason);
     Task<IEnumerable<City>> GetAvailableCitiesByRegionAndPartialName(string regionPart, string partialCityName  );
     Task<IEnumerable<Street>> GetAvailableStreetsByRegionAndCity(string regionPart, string cityPart);
     Task<IEnumerable<Building>> GetAvailableBuildingsByRegionCityAndStreet(string regionPart, string cityPart, string streetPart);
+    Task<IEnumerable<Street>> GetAvailableStreetsByCity(Guid cityId);
+    Task<IEnumerable<Building>> GetAvailableBuildingsByStreet(Guid streetId);
     Task<City?> GetCityByNameAndLocation(Guid locationId, string citytName);
     Task<Street?> GetStreetByNameAndCity(Guid cityId, string street);
     Task ApplyChanges();
@@ -467,6 +471,29 @@ public class MonitorDataService(BoberDbContext context, TimeProvider? timeProvid
             .ToListAsync();
     }
 
+    public async Task<IEnumerable<AddressJob>> GetActiveAddressJobs(long chatId)
+    {
+        return await context.AddressJobs
+            .Include(x => x.Location)
+            .Where(x => x.ChatId == chatId && x.IsActive)
+            .ToListAsync();
+    }
+
+    public async Task<bool> DeactivateAddressJob(Guid jobId, long chatId)
+    {
+        var addressJob = await context.AddressJobs
+            .SingleOrDefaultAsync(x => x.Id == jobId && x.ChatId == chatId && x.IsActive);
+
+        if (addressJob is null)
+        {
+            return false;
+        }
+
+        addressJob.IsActive = false;
+        await context.SaveChangesAsync();
+        return true;
+    }
+
     public async Task<bool> AddressJobExists(AddressJob job)
     {
         return await context.AddressJobs
@@ -525,6 +552,22 @@ public class MonitorDataService(BoberDbContext context, TimeProvider? timeProvid
             .Where(b => b.Street.City.Location.Region == regionPart 
                 && b.Street.City.Name == cityPart 
                 && b.Street.Name == streetPart)
+            .ToListAsync();
+    }
+
+    public async Task<IEnumerable<Street>> GetAvailableStreetsByCity(Guid cityId)
+    {
+        return await context.Streets
+            .Where(street => street.CityId == cityId)
+            .OrderBy(street => street.Name)
+            .ToListAsync();
+    }
+
+    public async Task<IEnumerable<Building>> GetAvailableBuildingsByStreet(Guid streetId)
+    {
+        return await context.Buildings
+            .Where(building => building.StreetId == streetId)
+            .OrderBy(building => building.Number)
             .ToListAsync();
     }
 

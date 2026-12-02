@@ -70,6 +70,89 @@ namespace BotTests.Properties
         }
 
         [TestMethod]
+        public async Task GetActiveAddressJobs_ReturnsOnlyActiveJobsForChat()
+        {
+            var location = await _context.ElectricityLocations.FirstAsync();
+            _context.AddressJobs.AddRange(
+                new AddressJob { Id = Guid.NewGuid(), LocationId = location.Id, ChatId = 123, City = "Київ", Street = "Вулиця 1", Number = "1", IsActive = true },
+                new AddressJob { Id = Guid.NewGuid(), LocationId = location.Id, ChatId = 123, City = "Київ", Street = "Вулиця 2", Number = "2", IsActive = false },
+                new AddressJob { Id = Guid.NewGuid(), LocationId = location.Id, ChatId = 456, City = "Київ", Street = "Вулиця 3", Number = "3", IsActive = true });
+            await _context.SaveChangesAsync();
+
+            var result = await _service.GetActiveAddressJobs(123);
+
+            Assert.AreEqual(1, result.Count());
+            Assert.AreEqual("Вулиця 1", result.Single().Street);
+        }
+
+        [TestMethod]
+        public async Task DeactivateAddressJob_OnlyDeactivatesJobOwnedByChat()
+        {
+            var location = await _context.ElectricityLocations.FirstAsync();
+            var job = new AddressJob
+            {
+                Id = Guid.NewGuid(),
+                LocationId = location.Id,
+                ChatId = 123,
+                City = "Київ",
+                Street = "Вулиця",
+                Number = "1",
+                IsActive = true
+            };
+            _context.AddressJobs.Add(job);
+            await _context.SaveChangesAsync();
+
+            Assert.IsFalse(await _service.DeactivateAddressJob(job.Id, 456));
+            Assert.IsTrue(job.IsActive);
+            Assert.IsTrue(await _service.DeactivateAddressJob(job.Id, 123));
+            Assert.IsFalse(job.IsActive);
+            Assert.IsFalse(await _service.DeactivateAddressJob(job.Id, 123));
+        }
+
+        [TestMethod]
+        public async Task GetAddressChoices_ReturnsOnlyChildrenOfSelectedParent()
+        {
+            var location = await _context.ElectricityLocations.FirstAsync();
+            var city = new City
+            {
+                Id = Guid.NewGuid(),
+                LocationId = location.Id,
+                Name = "Місто"
+            };
+            var otherCity = new City
+            {
+                Id = Guid.NewGuid(),
+                LocationId = location.Id,
+                Name = "Інше місто"
+            };
+            var street = new Street
+            {
+                Id = Guid.NewGuid(),
+                CityId = city.Id,
+                Name = "Вулиця"
+            };
+            var otherStreet = new Street
+            {
+                Id = Guid.NewGuid(),
+                CityId = otherCity.Id,
+                Name = "Інша вулиця"
+            };
+            _context.Cities.AddRange(city, otherCity);
+            _context.Streets.AddRange(street, otherStreet);
+            _context.Buildings.AddRange(
+                new Building { Id = Guid.NewGuid(), StreetId = street.Id, Number = "2" },
+                new Building { Id = Guid.NewGuid(), StreetId = street.Id, Number = "1" },
+                new Building { Id = Guid.NewGuid(), StreetId = otherStreet.Id, Number = "3" });
+            await _context.SaveChangesAsync();
+
+            var streets = (await _service.GetAvailableStreetsByCity(city.Id)).ToList();
+            var buildings = (await _service.GetAvailableBuildingsByStreet(street.Id)).ToList();
+
+            CollectionAssert.AreEqual(new[] { street.Id }, streets.Select(item => item.Id).ToArray());
+            CollectionAssert.AreEqual(new[] { "1", "2" }, buildings.Select(item => item.Number).ToArray());
+        }
+
+        [TestMethod]
         [DataRow("2025-12-01T21:30:00Z", "2025-11-30T22:00:00Z")]
         [DataRow("2025-12-01T22:30:00Z", "2025-12-01T22:00:00Z")]
         [DataRow("2026-07-01T21:30:00Z", "2026-07-01T21:00:00Z")]
