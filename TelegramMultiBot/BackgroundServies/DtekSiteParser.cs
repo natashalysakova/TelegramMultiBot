@@ -190,8 +190,7 @@ public class DtekSiteParser : BackgroundService
 
                 if (address.LastFetchedInfo != fetchedInfo && (buildingInfo.Type != "" || buildingInfo.SubTypeReason.Any()))
                 {
-                    address.LastFetchedInfo = JsonSerializer.Serialize(buildingInfo);
-                    address.ShouldBeSent = true;
+                    UpdateAddressInfo(address, buildingInfo, fetchedInfo);
                     await dbservice.Update(address);
                     _logger.LogInformation("Address job {id} info updated", address.Id);
                 }
@@ -202,6 +201,21 @@ public class DtekSiteParser : BackgroundService
                 continue;
             }
         }
+    }
+
+    private static void UpdateAddressInfo(AddressJob address, BuildingInfo buildingInfo, string fetchedInfo)
+    {
+        var previousInfo = address.LastFetchedInfo == null
+            ? null
+            : JsonSerializer.Deserialize<BuildingInfo>(address.LastFetchedInfo)
+                ?? throw new InvalidOperationException("Address information is null");
+
+        if (previousInfo == null || MonitorService.FormatAddressInfo(previousInfo) != MonitorService.FormatAddressInfo(buildingInfo))
+        {
+            address.ShouldBeSent = true;
+        }
+
+        address.LastFetchedInfo = fetchedInfo;
     }
 
     private async Task CreateMissingAddreses(IMonitorDataService dbservice, AddressJob address, Dictionary<string, BuildingInfo> buildingInfos)
@@ -251,10 +265,9 @@ public class DtekSiteParser : BackgroundService
             }
             else
             {
-                if (building.GroupNames != groupNames)
+                if (!building.GroupNames.SequenceEqual(groupNames))
                 {
                     building.GroupNames = groupNames;
-                    address.ShouldBeSent = true;
                 }
             }
 
@@ -547,11 +560,13 @@ public class DtekSiteParser : BackgroundService
             });
         }
 
+        var groupCache = await PrepareScheduleComparisons(dbservice, schedule, location.Region, wasUpdated, generateImages);
+
         if (generateImages)
         {
             var images = await scheduleImageGenerator.GenerateAllImages(schedule);
 
-            var groupCache = new Dictionary<string, ElectricityGroup>();
+            var updatedGroups = new HashSet<string>();
             var scheduleUpdateTimestamp = schedule.RealSchedule.Max(x => x.Updated);
 
             foreach (var image in images)
@@ -568,9 +583,9 @@ public class DtekSiteParser : BackgroundService
 
                 if (group != null)
                 {
-                    if (!groupCache.TryGetValue(group.Id, out dbGroup))
+                    if (updatedGroups.Add(group.Id))
                     {
-                        dbGroup = await dbservice.GetGroupByCodeAndLocationRegion(location.Region, group.Id);
+                        dbGroup = groupCache[group.Id];
                         if (dbGroup == null)
                         {
                             dbGroup = new ElectricityGroup()
@@ -579,6 +594,7 @@ public class DtekSiteParser : BackgroundService
                                 GroupCode = group.Id,
                                 GroupName = group.GroupName,
                                 DataSnapshot = group.DataSnapshot,
+                                ScheduleSnapshot = ScheduleComparisonService.CreateSnapshot(schedule, group.Id),
                             };
                             await dbservice.Add(dbGroup, false);
                         }
@@ -588,6 +604,10 @@ public class DtekSiteParser : BackgroundService
                             await dbservice.Update(dbGroup, false);
                         }
                         groupCache[group.Id] = dbGroup;
+                    }
+                    else
+                    {
+                        dbGroup = groupCache[group.Id];
                     }
                 }
 
@@ -614,6 +634,34 @@ public class DtekSiteParser : BackgroundService
 
         await dbservice.ApplyChanges();
         _logger.LogInformation("Schedule and images updated in database");
+    }
+
+    private static async Task<Dictionary<string, ElectricityGroup?>> PrepareScheduleComparisons(
+        IMonitorDataService dbservice, Schedule schedule, string region, bool wasUpdated, bool generateImages)
+    {
+        var groupCache = new Dictionary<string, ElectricityGroup?>();
+        foreach (var group in schedule.Groups)
+        {
+            var dbGroup = await dbservice.GetGroupByCodeAndLocationRegion(region, group.Id);
+            groupCache[group.Id] = dbGroup;
+            if (dbGroup == null)
+                continue;
+
+            var previousSnapshot = wasUpdated ? dbGroup.ScheduleSnapshot : dbGroup.PreviousScheduleSnapshot;
+            if (generateImages)
+                ScheduleComparisonService.ApplySnapshot(schedule, group.Id, previousSnapshot);
+
+            if (wasUpdated)
+                dbGroup.PreviousScheduleSnapshot = dbGroup.ScheduleSnapshot;
+
+            if (wasUpdated || dbGroup.ScheduleSnapshot == null)
+            {
+                dbGroup.ScheduleSnapshot = ScheduleComparisonService.CreateSnapshot(schedule, group.Id);
+                await dbservice.Update(dbGroup, false);
+            }
+        }
+
+        return groupCache;
     }
 
     private async Task<bool> HasMissingImages(IMonitorDataService dbservice, ElectricityLocation location)

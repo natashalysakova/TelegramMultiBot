@@ -290,3 +290,30 @@ th, td {
     border: 1px solid gold;
     margin-bottom: 10px;
 }
+
+.first-restored { --first-change: #90ee90; }
+.second-restored { --second-change: #90ee90; }
+.first-removed { --first-change: #ffb6c6; }
+.second-removed { --second-change: #ffb6c6; }
+
+.yes.first-restored, .yes.second-restored, .yes.first-removed, .yes.second-removed {
+    background-image: linear-gradient(to right, var(--first-change, white) 50%, var(--second-change, white) 50%);
+    background-size: 100% 100%;
+}
+
+.no.first-restored, .no.second-restored, .no.first-removed, .no.second-removed {
+    background-image: var(--no-background-image), linear-gradient(to right, var(--first-change, var(--no-background)) 50%, var(--second-change, var(--no-background)) 50%);
+    background-size: 16px 16px, 100% 100%;
+}
+
+.first::before, .second::after, .mfirst::before, .msecond::after {
+    background-color: var(--first-change, var(--half-background));
+}
+
+.first::after, .second::before, .mfirst::after, .msecond::before {
+    background-color: var(--second-change, var(--half-background));
+}
+
+.first::before, .second::before { --half-background: var(--no-background); }
+.first::after, .second::after, .mfirst::after, .msecond::after { --half-background: var(--yes-background); }
+.mfirst::before, .msecond::before { --half-background: var(--maybe-background); }

@@ -267,6 +267,12 @@ namespace TelegramMultiBot.Database.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(255)");
 
+                    b.Property<string>("PreviousScheduleSnapshot")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("ScheduleSnapshot")
+                        .HasColumnType("longtext");
+
                     b.HasKey("Id");
 
                     b.HasIndex("LocationRegion", "GroupCode")

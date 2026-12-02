@@ -83,6 +83,27 @@ public class ScheduleImageGenerator
 
     public async Task<IEnumerable<ImageGenerationModel>> GenerateAllGroupsRealSchedule(Schedule schedule)
     {
+        var tables = CreateAllGroupsTables(schedule);
+        var html = await GenerateScheduleBody($"Графік відключень {schedule.Location}", tables, schedule.AttentionNote);
+
+        List<ImageGenerationModel> requests = new();
+        foreach (var day in schedule.RealSchedule)
+        {
+            requests.Add(new ImageGenerationModel
+            {
+                HtmlContent = html,
+                RowNumber = schedule.RealSchedule.Count,
+                Date = day.DateTimeStamp,
+                LastScheduleDay = schedule.RealSchedule.Max(item => item.DateTimeStamp)
+            });
+        }
+
+        var images = await GetHtmlImage(requests);
+        return images;
+    }
+
+    private static List<PrintTable> CreateAllGroupsTables(Schedule schedule)
+    {
         var tables = new List<PrintTable>();
         foreach (var day in schedule.RealSchedule.OrderBy(x => x.DateTimeStamp))
         {
@@ -101,22 +122,7 @@ public class ScheduleImageGenerator
             tables.Add(printTable);
         }
 
-        var html = await GenerateScheduleBody($"Графік відключень {schedule.Location}", tables, schedule.AttentionNote);
-
-        List<ImageGenerationModel> requests = new();
-        foreach (var day in schedule.RealSchedule)
-        {
-            requests.Add(new ImageGenerationModel
-            {
-                HtmlContent = html,
-                RowNumber = schedule.RealSchedule.Count,
-                Date = day.DateTimeStamp,
-                LastScheduleDay = schedule.RealSchedule.Max(item => item.DateTimeStamp)
-            });
-        }
-
-        var images = await GetHtmlImage(requests);
-        return images;
+        return tables;
     }
 
     private async Task<string> GenerateScheduleBody(
@@ -194,7 +200,8 @@ public class ScheduleImageGenerator
             var headerRow = currentTable.SelectSingleNode("//thead/tr[@id='header-row']");
             headerRow.ChildNodes.Clear();
 
-            if (table.Total == 0)
+            if (table.Total == 0 && !table.Rows.SelectMany(row => row.Statuses)
+                .Any(status => status.FirstHalfChange != ZoneChangeType.NoChange || status.SecondHalfChange != ZoneChangeType.NoChange))
             {
                 var noOutagePlannedNode = HtmlNode.CreateNode($"<th class=\"table-header\">Станом на {table.Updated.ToString("dd.MM.yyyy HH:mm")} відключень не планується</th>");
                 headerRow.PrependChild(noOutagePlannedNode);
@@ -218,7 +225,14 @@ public class ScheduleImageGenerator
 
                 foreach (var item in row.Statuses)
                 {
-                    dayRowNode.AppendChild(HtmlNode.CreateNode($"<td class=\"{item.Status}\"></td>"));
+                    var classes = new List<string> { item.Status.ToString() };
+                    if (item.FirstHalfChange != ZoneChangeType.NoChange)
+                        classes.Add(item.FirstHalfChange == ZoneChangeType.LightRestored ? "first-restored" : "first-removed");
+                    if (item.SecondHalfChange != ZoneChangeType.NoChange)
+                        classes.Add(item.SecondHalfChange == ZoneChangeType.LightRestored ? "second-restored" : "second-removed");
+
+                    var classStr = string.Join(" ", classes);
+                    dayRowNode.AppendChild(HtmlNode.CreateNode($"<td class=\"{classStr}\"></td>"));
                 }
 
                 tableBody.AppendChild(dayRowNode);
@@ -229,7 +243,12 @@ public class ScheduleImageGenerator
 
         //templateNode.Remove();
 
-        if (tables.All(x=>x.Total == 0))
+        var hasChanges = tables.SelectMany(table => table.Rows).SelectMany(row => row.Statuses)
+            .Any(status => status.FirstHalfChange != ZoneChangeType.NoChange || status.SecondHalfChange != ZoneChangeType.NoChange);
+        if (!hasChanges)
+            doc.GetElementbyId("legend-changes").Remove();
+
+        if (tables.All(x=>x.Total == 0) && !hasChanges)
         {
             doc.GetElementbyId("legend-planned").Remove();
             doc.GetElementbyId("legend-real").Remove();

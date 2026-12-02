@@ -83,10 +83,6 @@ public class MonitorService
                     ?? throw new InvalidOperationException("Address information is null");
                 if (addressJob.ShouldBeSent)
                 {
-                    var groupNames = string.IsNullOrWhiteSpace(addresInfo.SubType)
-                        ? (addresInfo.SubTypeReason.Any() ? addresInfo.SubTypeReason : new List<string>())
-                        : new List<string> { addresInfo.SubType };
-
                     var info = new SendInfo()
                     {
                         Type = BotMessageType.AddressJobInfo,
@@ -94,9 +90,7 @@ public class MonitorService
                         MessageThreadId = addressJob.MessageThreadId,
                         Filenames = new List<string>(),
                         Caption = $"🏘 {addressJob.City.Escaped()} {addressJob.Street.Escaped()} {addressJob.Number.Escaped()}\n" +
-                        $"*{string.Join(", ", groupNames.Distinct()).Escaped()}*\n" +
-                        $"🕔 Час початку: *{addresInfo.StartDate.Escaped()}*\n" +
-                        $"⌛️ Орієнтовний час відновлення електроенергії: *{addresInfo.EndDate.Escaped()}*",
+                            FormatAddressInfo(addresInfo),
                     };
 
                     ReadyToSend?.Invoke(info);
@@ -113,6 +107,17 @@ public class MonitorService
         }
     }
 
+    internal static string FormatAddressInfo(BuildingInfo info)
+    {
+        var groupNames = string.IsNullOrWhiteSpace(info.SubType)
+            ? info.SubTypeReason
+            : new List<string> { info.SubType };
+
+        return $"*{string.Join(", ", groupNames.Distinct()).Escaped()}*\n" +
+            $"🕔 Час початку: *{info.StartDate.Escaped()}*\n" +
+            $"⌛️ Орієнтовний час відновлення електроенергії: *{info.EndDate.Escaped()}*";
+    }
+
     private async Task SendAddressScheduleUpdates(
         IMonitorDataService dbservice, AddressJob addressJob, BuildingInfo addressInfo,
         IReadOnlyCollection<ElectricityGroup> groups)
@@ -121,11 +126,13 @@ public class MonitorService
             .Where(code => !string.IsNullOrWhiteSpace(code))
             .Distinct(StringComparer.Ordinal)
             .ToList();
+        var notifyMembershipChanges = string.Equals(addressJob.Location.Region, "kem", StringComparison.OrdinalIgnoreCase);
         if (groupCodes.Count == 0)
         {
-            if (addressJob.LastSentScheduleSnapshots != null)
+            var emptySnapshots = notifyMembershipChanges || addressJob.LastSentScheduleSnapshots == null ? null : "{}";
+            if (addressJob.LastSentScheduleSnapshots != emptySnapshots)
             {
-                addressJob.LastSentScheduleSnapshots = null;
+                addressJob.LastSentScheduleSnapshots = emptySnapshots;
                 await dbservice.ApplyChanges();
             }
             return;
@@ -141,9 +148,10 @@ public class MonitorService
             return;
         }
 
-        var previous = string.IsNullOrWhiteSpace(addressJob.LastSentScheduleSnapshots)
+        var initialSend = string.IsNullOrWhiteSpace(addressJob.LastSentScheduleSnapshots);
+        var previous = initialSend
             ? new Dictionary<string, string?>()
-            : JsonSerializer.Deserialize<Dictionary<string, string?>>(addressJob.LastSentScheduleSnapshots)
+            : JsonSerializer.Deserialize<Dictionary<string, string?>>(addressJob.LastSentScheduleSnapshots!)
                 ?? throw new InvalidOperationException("Address schedule snapshots are null");
         var groupChanged = previous.Count != addressGroups.Count ||
             addressGroups.Any(group => !previous.ContainsKey(group.GroupCode));
@@ -151,7 +159,8 @@ public class MonitorService
 
         foreach (var group in addressGroups)
         {
-            if (!groupChanged && previous[group.GroupCode] == group.DataSnapshot)
+            var scheduleChanged = previous.TryGetValue(group.GroupCode, out var snapshot) && snapshot != group.DataSnapshot;
+            if (!initialSend && !(notifyMembershipChanges && groupChanged) && !scheduleChanged)
             {
                 continue;
             }
@@ -186,7 +195,7 @@ public class MonitorService
             }
         }
 
-        if (messages.Count > 0)
+        if (messages.Count > 0 || groupChanged)
         {
             addressJob.LastSentScheduleSnapshots = JsonSerializer.Serialize(
                 addressGroups.ToDictionary(group => group.GroupCode, group => group.DataSnapshot));

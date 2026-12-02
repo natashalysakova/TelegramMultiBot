@@ -1,6 +1,8 @@
 using DtekParsers;
+using ImageMagick;
 using Microsoft.Extensions.Logging;
 using Moq;
+using PuppeteerSharp;
 using TelegramMultiBot.Database.DTO;
 using TelegramMultiBot.Database.Interfaces;
 
@@ -9,6 +11,107 @@ namespace BotTests;
 [TestClass]
 public class  ImageGenerationTests
 {
+    [TestMethod]
+    public async Task AllGroupsImageShowsBothScheduleChanges()
+    {
+        var date = new DateTime(2026, 12, 2);
+        Schedule CreateSchedule(params ScheduleStatus[] statuses) => new()
+        {
+            Location = "Test",
+            Groups = [new ScheduleGroup { Id = "1", GroupName = "Group 1" }],
+            TimeZones = statuses.Select((_, index) => new ScheduleTimeZone
+            {
+                Id = index + 1,
+                Short = $"{index:00}-{index + 1:00}",
+                Start = $"{index:00}:00",
+                End = $"{index + 1:00}:00"
+            }).ToList(),
+            RealSchedule =
+            [
+                new RealSchedule
+                {
+                    Date = date, DateTimeStamp = 123, Updated = date,
+                    Statuses = new()
+                    {
+                        ["1"] = statuses.Select((status, index) => new LightStatus { Id = index + 1, Status = status }).ToArray()
+                    }
+                }
+            ]
+        };
+        var previous = CreateSchedule(
+            ScheduleStatus.no, ScheduleStatus.yes,
+            ScheduleStatus.no, ScheduleStatus.no, ScheduleStatus.yes, ScheduleStatus.yes,
+            ScheduleStatus.yes, ScheduleStatus.no, ScheduleStatus.first, ScheduleStatus.second);
+        var current = CreateSchedule(
+            ScheduleStatus.yes, ScheduleStatus.no,
+            ScheduleStatus.first, ScheduleStatus.second, ScheduleStatus.first, ScheduleStatus.second,
+            ScheduleStatus.yes, ScheduleStatus.no, ScheduleStatus.first, ScheduleStatus.second);
+        ScheduleComparisonService.ApplySnapshot(current, "1", ScheduleComparisonService.CreateSnapshot(previous, "1"));
+
+        var result = (await new ScheduleImageGenerator(Mock.Of<ILogger<ScheduleImageGenerator>>())
+            .GenerateAllGroupsRealSchedule(current)).Single();
+        Assert.IsNotNull(result.ImageData);
+        var imageDirectory = Path.Combine(AppContext.BaseDirectory, "images");
+        Directory.CreateDirectory(imageDirectory);
+        var imagePath = Path.Combine(imageDirectory, "schedule-changes.png");
+        await File.WriteAllBytesAsync(imagePath, result.ImageData);
+        Console.WriteLine($"Schedule image saved to: {imagePath}");
+
+        using var image = new MagickImage(result.ImageData);
+        using var pixels = image.GetPixels();
+        await using var browser = await Puppeteer.ConnectAsync(new ConnectOptions
+        {
+            BrowserWSEndpoint = ChromeBrowserClient.ResolveEndpoint()
+        });
+        await using var page = await browser.NewPageAsync();
+        await page.SetViewportAsync(new ViewPortOptions { Width = 1000, Height = 420, DeviceScaleFactor = 1.5 });
+        await page.SetContentAsync(result.HtmlContent);
+        var body = await (await page.QuerySelectorAsync("#body"))!.BoundingBoxAsync();
+
+        async Task<bool> CellContainsColor(string selector, string expected, bool? firstHalf = null)
+        {
+            var cell = await page.QuerySelectorAsync(selector);
+            Assert.IsNotNull(cell);
+            var bounds = await cell.BoundingBoxAsync();
+            Assert.IsNotNull(bounds);
+            Assert.IsNotNull(body);
+            var color = new MagickColor(expected);
+            var left = (int)((bounds.X - body.X) * 1.5m);
+            var top = (int)((bounds.Y - body.Y) * 1.5m);
+            var right = (int)((bounds.X + bounds.Width - body.X) * 1.5m);
+            var bottom = (int)((bounds.Y + bounds.Height - body.Y) * 1.5m);
+            var middle = (left + right) / 2;
+            if (firstHalf == true)
+                right = middle;
+            else if (firstHalf == false)
+                left = middle;
+            for (var y = top + 2; y < bottom - 2; y += 3)
+            {
+                for (var x = left + 2; x < right - 2; x += 3)
+                {
+                    if (color.Equals(pixels.GetPixel(x, y).ToColor()))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.first-restored", "#90ee90"));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.first-removed", "#ffb6c6"));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.first.second-restored", "#90ee90", false));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.second.first-restored", "#90ee90", true));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.first.first-removed", "#ffb6c6", true));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.second.second-removed", "#ffb6c6", false));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.first.second-restored", "#d3d3d3", true));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.second.first-restored", "#d3d3d3", false));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.first.first-removed", "#ffffff", false));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.second.second-removed", "#ffffff", true));
+        Assert.IsNotNull(await page.QuerySelectorAsync(".schedule-table td.yes:not(.first-restored):not(.second-restored):not(.first-removed):not(.second-removed)"));
+        Assert.IsNotNull(await page.QuerySelectorAsync(".schedule-table td.no:not(.first-restored):not(.second-restored):not(.first-removed):not(.second-removed)"));
+        Assert.IsNotNull(await page.QuerySelectorAsync(".schedule-table td.first:not(.first-restored):not(.second-restored):not(.first-removed):not(.second-removed)"));
+        Assert.IsNotNull(await page.QuerySelectorAsync(".schedule-table td.second:not(.first-restored):not(.second-restored):not(.first-removed):not(.second-removed)"));
+    }
+
     [TestMethod]
     public async Task Image_GeneratesMultipleImagesUsingRemoteChrome()
     {

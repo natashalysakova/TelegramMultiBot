@@ -11,6 +11,9 @@ public class LightStatus
     public double RealHours { get => GetRealValue(); }
     public double Total { get => GetRealValue() + GetPlannedValue(); }
 
+    public ZoneChangeType FirstHalfChange { get; set; }
+    public ZoneChangeType SecondHalfChange { get; set; }
+
     private double GetPlannedValue()
     {
         return Status switch
