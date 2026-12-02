@@ -459,7 +459,7 @@ public class DtekSiteParser : BackgroundService
 
     private string ParseFromSnapshot(string value)
     {
-        /// See LightStatus enum in DtekParsers project
+        /// See LightStatus enum in the schedule parser.
         /// We ignore 'maybe' and 'mfirst' and 'msecond' statuses for snapshot conversion
 
         return value switch

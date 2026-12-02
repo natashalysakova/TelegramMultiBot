@@ -1,5 +1,34 @@
 [![Docker Image CI](https://github.com/natashalysakova/TelegramMultiBot/actions/workflows/docker-image.yml/badge.svg)](https://github.com/natashalysakova/TelegramMultiBot/actions/workflows/docker-image.yml)
 
+## Electricity schedules
+
+`TelegramMultiBot.Svitlo` contains the DTEK parsers, schedule rendering, electricity
+data service, address and group subscription monitoring, Telegram commands and delivery. It is loaded by
+the existing bot; it is not a separate bot. Schedule templates are copied to the
+bot's output and publish directories. `TelegramMultiBot.Core` holds shared bot
+command infrastructure. Electricity data models, settings and migrations remain in
+`TelegramMultiBot.Database` to preserve the existing database and migration history.
+
+### Svitlo simplification plan
+
+1. Establish offline regression tests for all-group, single-group and address
+   subscriptions, including retries, initial sends and topic IDs. Keep live DTEK
+   checks separate because they depend on the site and Chromium.
+2. Remove the entirely commented-out `MonitorDtekCommand` and review the unreachable
+   address-command menu after the early return. Callback handlers may still serve
+   existing Telegram messages, so check compatibility before deleting them.
+3. Simplify `DtekSiteParserService`, which only forwards a cancellation signal, and
+   split `DtekSiteParser` into fetching, schedule processing and notification
+   responsibilities. Keep the existing polling and immediate-check behavior.
+4. Consolidate delivery acknowledgement: address schedules already wait for a send
+   result, while other notifications use fire-and-forget events and may save state
+   before Telegram confirms delivery. Preserve current subscription semantics and
+   test failed sends before changing this.
+5. Decide whether the external svitlobot.in.ua timetable integration is still needed.
+   It is separate from Telegram subscribers but currently active; remove its command,
+   client and related data only after confirming usage and planning data migration.
+   Review alert/admin features and example templates separately before removing them.
+
 ## Database provider and compatibility
 
 The application uses Pomelo.EntityFrameworkCore.MySql 9 with the MySqlConnector driver

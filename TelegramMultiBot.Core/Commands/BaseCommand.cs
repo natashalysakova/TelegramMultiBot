@@ -64,7 +64,7 @@ internal abstract class BaseCommand : ICommand
 
         if (message.Entities != null
             && message.Entities.Any(x => x.Type == MessageEntityType.BotCommand)
-            && (message.Text.StartsWith('/') || message.Text.StartsWith($"@{BotService.BotName} /")))
+            && (message.Text.StartsWith('/') || message.Text.StartsWith($"@{BotIdentity.BotName} /")))
 
         {
             if (message.EntityValues is null)
@@ -78,7 +78,7 @@ internal abstract class BaseCommand : ICommand
 
             if (value.Contains('@'))
             {
-                return value.Equals($"/{Command}@{BotService.BotName}");
+                return value.Equals($"/{Command}@{BotIdentity.BotName}");
             }
             else
             {
@@ -91,7 +91,7 @@ internal abstract class BaseCommand : ICommand
 
     public virtual bool CanHandle(InlineQuery query)
     {
-        return query.Query.StartsWith($"@{BotService.BotName} /{Command}", StringComparison.InvariantCultureIgnoreCase) || query.Query.StartsWith($"/{Command}", StringComparison.InvariantCultureIgnoreCase);
+        return query.Query.StartsWith($"@{BotIdentity.BotName} /{Command}", StringComparison.InvariantCultureIgnoreCase) || query.Query.StartsWith($"/{Command}", StringComparison.InvariantCultureIgnoreCase);
     }
 
     public virtual bool CanHandle(string query)
