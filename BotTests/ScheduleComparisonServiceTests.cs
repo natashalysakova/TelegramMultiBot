@@ -58,7 +58,7 @@ public class ScheduleComparisonServiceTests
     {
         var previous = CreateSchedule(new DateTime(2026, 12, 2), "1", ScheduleStatus.no);
         var current = CreateSchedule(new DateTime(2026, 12, 2), "1", ScheduleStatus.yes);
-        ScheduleComparisonService.ApplySnapshot(current, "1", ScheduleComparisonService.CreateSnapshot(previous, "1"));
+        ScheduleComparisonService.ApplySnapshot(current, "1", ScheduleComparisonService.CreateSnapshot(previous, "1"), allGroups: true);
         var generator = new ScheduleImageGenerator(Mock.Of<ILogger<ScheduleImageGenerator>>());
         var tablesMethod = typeof(ScheduleImageGenerator).GetMethod("CreateAllGroupsTables", BindingFlags.Static | BindingFlags.NonPublic)!;
         var tables = (List<PrintTable>)tablesMethod.Invoke(null, [current])!;
@@ -134,6 +134,8 @@ public class ScheduleComparisonServiceTests
         await Prepare(secondUpdate);
         Assert.AreEqual(ZoneChangeType.LightRestored, secondUpdate.RealSchedule[0].Statuses["1"].First().FirstHalfChange);
         Assert.AreEqual(ZoneChangeType.LightRemoved, secondUpdate.RealSchedule[1].Statuses["1"].First().FirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.NoChange, secondUpdate.RealSchedule[0].Statuses["1"].First().AllGroupsFirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, secondUpdate.RealSchedule[1].Statuses["1"].First().AllGroupsFirstHalfChange);
 
         var unchangedUpdate = TwoDays(ScheduleStatus.yes, ScheduleStatus.no);
         await Prepare(unchangedUpdate);
@@ -144,6 +146,73 @@ public class ScheduleComparisonServiceTests
         await Prepare(changedAgain);
         Assert.AreEqual(ZoneChangeType.LightRemoved, changedAgain.RealSchedule[0].Statuses["1"].First().FirstHalfChange);
         Assert.AreEqual(ZoneChangeType.LightRemoved, changedAgain.RealSchedule[1].Statuses["1"].First().FirstHalfChange);
+    }
+
+    [TestMethod]
+    public async Task AllGroupsImageComparesOnlyWithImmediatelyPreviousUpdate()
+    {
+        var date = new DateTime(2026, 12, 2);
+        var groups = new Dictionary<string, ElectricityGroup>
+        {
+            ["1"] = new() { LocationRegion = "region", GroupCode = "1", GroupName = "Group 1", DataSnapshot = null },
+            ["2"] = new() { LocationRegion = "region", GroupCode = "2", GroupName = "Group 2", DataSnapshot = null }
+        };
+        var db = new Mock<IMonitorDataService>();
+        db.Setup(x => x.GetGroupByCodeAndLocationRegion("region", It.IsAny<string>(), false))
+            .ReturnsAsync((string _, string group, bool _) => groups[group]);
+        var prepare = typeof(DtekSiteParser).GetMethod("PrepareScheduleComparisons", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        Schedule TwoGroups(ScheduleStatus first, ScheduleStatus second)
+        {
+            var schedule = CreateSchedule(date, "1", first);
+            var other = CreateSchedule(date, "2", second);
+            schedule.Groups.Add(other.Groups[0]);
+            schedule.RealSchedule[0].Statuses["2"] = other.RealSchedule[0].Statuses["2"];
+            return schedule;
+        }
+
+        async Task Prepare(Schedule schedule, bool updated = true)
+        {
+            await (Task)prepare.Invoke(null, [db.Object, schedule, "region", updated, true])!;
+        }
+
+        await Prepare(TwoGroups(ScheduleStatus.yes, ScheduleStatus.yes));
+        await Prepare(TwoGroups(ScheduleStatus.no, ScheduleStatus.yes));
+        var current = TwoGroups(ScheduleStatus.no, ScheduleStatus.first);
+        await Prepare(current);
+
+        var unchanged = current.RealSchedule[0].Statuses["1"].First();
+        var changed = current.RealSchedule[0].Statuses["2"].First();
+        Assert.AreEqual(ZoneChangeType.LightRemoved, unchanged.FirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.NoChange, unchanged.AllGroupsFirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.NoChange, unchanged.AllGroupsSecondHalfChange);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, changed.AllGroupsFirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.NoChange, changed.AllGroupsSecondHalfChange);
+
+        var generator = new ScheduleImageGenerator(Mock.Of<ILogger<ScheduleImageGenerator>>());
+        var tablesMethod = typeof(ScheduleImageGenerator).GetMethod("CreateAllGroupsTables", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var tables = (List<PrintTable>)tablesMethod.Invoke(null, [current])!;
+        var bodyMethod = typeof(ScheduleImageGenerator).GetMethod("GenerateScheduleBody", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var html = await (Task<string>)bodyMethod.Invoke(generator, ["Schedule", tables, ""])!;
+        var doc = new HtmlDocument();
+        doc.LoadHtml(html);
+        var rows = doc.DocumentNode.SelectNodes("//tbody[@id='schedule-body']/tr");
+        Assert.AreEqual("no", rows[0].SelectNodes("td")[1].GetAttributeValue("class", ""));
+        Assert.AreEqual("first first-removed", rows[1].SelectNodes("td")[1].GetAttributeValue("class", ""));
+
+        var regenerated = TwoGroups(ScheduleStatus.no, ScheduleStatus.first);
+        await Prepare(regenerated, updated: false);
+        Assert.AreEqual(ZoneChangeType.NoChange, regenerated.RealSchedule[0].Statuses["1"].First().AllGroupsFirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, regenerated.RealSchedule[0].Statuses["2"].First().AllGroupsFirstHalfChange);
+
+        var unchangedUpdate = TwoGroups(ScheduleStatus.no, ScheduleStatus.first);
+        await Prepare(unchangedUpdate);
+        Assert.AreEqual(ZoneChangeType.NoChange, unchangedUpdate.RealSchedule[0].Statuses["2"].First().AllGroupsFirstHalfChange);
+        Assert.AreEqual(ZoneChangeType.LightRemoved, unchangedUpdate.RealSchedule[0].Statuses["2"].First().FirstHalfChange);
+
+        var regeneratedUnchanged = TwoGroups(ScheduleStatus.no, ScheduleStatus.first);
+        await Prepare(regeneratedUnchanged, updated: false);
+        Assert.AreEqual(ZoneChangeType.NoChange, regeneratedUnchanged.RealSchedule[0].Statuses["2"].First().AllGroupsFirstHalfChange);
     }
 
     private static Schedule CreateSchedule(DateTime date, string group, params ScheduleStatus[] statuses) => new()

@@ -46,7 +46,7 @@ public class  ImageGenerationTests
             ScheduleStatus.yes, ScheduleStatus.no,
             ScheduleStatus.first, ScheduleStatus.second, ScheduleStatus.first, ScheduleStatus.second,
             ScheduleStatus.yes, ScheduleStatus.no, ScheduleStatus.first, ScheduleStatus.second);
-        ScheduleComparisonService.ApplySnapshot(current, "1", ScheduleComparisonService.CreateSnapshot(previous, "1"));
+        ScheduleComparisonService.ApplySnapshot(current, "1", ScheduleComparisonService.CreateSnapshot(previous, "1"), allGroups: true);
 
         var result = (await new ScheduleImageGenerator(Mock.Of<ILogger<ScheduleImageGenerator>>())
             .GenerateAllGroupsRealSchedule(current)).Single();
@@ -102,8 +102,8 @@ public class  ImageGenerationTests
         Assert.IsTrue(await CellContainsColor(".schedule-table td.second.first-restored", "#90ee90", true));
         Assert.IsTrue(await CellContainsColor(".schedule-table td.first.first-removed", "#ffb6c6", true));
         Assert.IsTrue(await CellContainsColor(".schedule-table td.second.second-removed", "#ffb6c6", false));
-        Assert.IsTrue(await CellContainsColor(".schedule-table td.first.second-restored", "#d3d3d3", true));
-        Assert.IsTrue(await CellContainsColor(".schedule-table td.second.first-restored", "#d3d3d3", false));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.first.second-restored", "#e2e8f0", true));
+        Assert.IsTrue(await CellContainsColor(".schedule-table td.second.first-restored", "#e2e8f0", false));
         Assert.IsTrue(await CellContainsColor(".schedule-table td.first.first-removed", "#ffffff", false));
         Assert.IsTrue(await CellContainsColor(".schedule-table td.second.second-removed", "#ffffff", true));
         Assert.IsNotNull(await page.QuerySelectorAsync(".schedule-table td.yes:not(.first-restored):not(.second-restored):not(.first-removed):not(.second-removed)"));

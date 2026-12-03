@@ -19,12 +19,15 @@ public class MariaDbProviderTests
 
         Assert.AreEqual("Pomelo.EntityFrameworkCore.MySql", context.Database.ProviderName);
         var migrations = context.Database.GetMigrations().ToArray();
-        Assert.AreEqual(58, migrations.Length);
+        Assert.AreEqual(60, migrations.Length);
         Assert.AreEqual("20240218151941_Init", migrations[0]);
-        Assert.AreEqual("20261201223000_AddScheduleImageCoverage", migrations[^1]);
+        Assert.AreEqual("20261203100000_AddAllGroupsScheduleComparisonSnapshot", migrations[^1]);
         Assert.IsFalse(context.Database.HasPendingModelChanges(), "The model differs from the committed snapshot.");
-        var script = context.GetService<IMigrator>().GenerateScript(migrations[^2], migrations[^1]);
-        StringAssert.Contains(script, "LastScheduleDay");
+        var migrator = context.GetService<IMigrator>();
+        var coverageScript = migrator.GenerateScript("20261201210000_AddAddressScheduleSnapshots", "20261201223000_AddScheduleImageCoverage");
+        StringAssert.Contains(coverageScript, "LastScheduleDay");
+        var script = migrator.GenerateScript(migrations[^2], migrations[^1]);
+        StringAssert.Contains(script, "PreviousAllGroupsScheduleSnapshot");
     }
 
     [TestMethod]

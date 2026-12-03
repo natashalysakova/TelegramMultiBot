@@ -115,7 +115,13 @@ public class ScheduleImageGenerator
                 Rows = schedule.Groups.Where(group => day.Statuses.ContainsKey(group.Id)).Select(group => new PrintRow
                 {
                     Header = group.GroupName,
-                    Statuses = day.Statuses[group.Id],
+                    Statuses = day.Statuses[group.Id].Select(status => new LightStatus
+                    {
+                        Id = status.Id,
+                        Status = status.Status,
+                        FirstHalfChange = status.AllGroupsFirstHalfChange,
+                        SecondHalfChange = status.AllGroupsSecondHalfChange
+                    }),
                     DateHeader = day.DateHeader
                 })
             };

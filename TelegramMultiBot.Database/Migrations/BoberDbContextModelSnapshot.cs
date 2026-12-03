@@ -267,6 +267,9 @@ namespace TelegramMultiBot.Database.Migrations
                         .IsRequired()
                         .HasColumnType("varchar(255)");
 
+                    b.Property<string>("PreviousAllGroupsScheduleSnapshot")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("PreviousScheduleSnapshot")
                         .HasColumnType("longtext");
 

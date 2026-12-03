@@ -664,11 +664,20 @@ public class DtekSiteParser : BackgroundService
             var previousSnapshot = wasUpdated
                 ? ScheduleComparisonService.AdvancePreviousSnapshot(currentSnapshot, dbGroup.ScheduleSnapshot, dbGroup.PreviousScheduleSnapshot)
                 : dbGroup.PreviousScheduleSnapshot;
+            var previousAllGroupsSnapshot = wasUpdated
+                ? dbGroup.ScheduleSnapshot
+                : dbGroup.PreviousAllGroupsScheduleSnapshot;
             if (generateImages)
+            {
                 ScheduleComparisonService.ApplySnapshot(schedule, group.Id, previousSnapshot);
+                ScheduleComparisonService.ApplySnapshot(schedule, group.Id, previousAllGroupsSnapshot, allGroups: true);
+            }
 
             if (wasUpdated)
+            {
                 dbGroup.PreviousScheduleSnapshot = previousSnapshot;
+                dbGroup.PreviousAllGroupsScheduleSnapshot = previousAllGroupsSnapshot;
+            }
 
             if (wasUpdated || dbGroup.ScheduleSnapshot == null)
             {

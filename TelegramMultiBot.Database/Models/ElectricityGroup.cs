@@ -13,6 +13,7 @@ public class ElectricityGroup
     public required string? DataSnapshot { get; set; }
     public string? ScheduleSnapshot { get; set; }
     public string? PreviousScheduleSnapshot { get; set; }
+    public string? PreviousAllGroupsScheduleSnapshot { get; set; }
 
     public virtual ICollection<ElectricityHistory> History { get; set; } = new List<ElectricityHistory>();
     public virtual ICollection<MonitorJob> Jobs { get; set; } = new List<MonitorJob>();

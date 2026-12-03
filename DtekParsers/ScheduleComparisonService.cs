@@ -20,7 +20,7 @@ public static class ScheduleComparisonService
         return JsonSerializer.Serialize(days);
     }
 
-    public static void ApplySnapshot(Schedule schedule, string groupId, string? snapshot)
+    public static void ApplySnapshot(Schedule schedule, string groupId, string? snapshot, bool allGroups = false)
     {
         if (string.IsNullOrEmpty(snapshot))
             return;
@@ -38,8 +38,18 @@ public static class ScheduleComparisonService
                 if (!previousStatuses.TryGetValue(status.Id, out var previous))
                     continue;
 
-                status.FirstHalfChange = Compare(previous, status.Status, firstHalf: true);
-                status.SecondHalfChange = Compare(previous, status.Status, firstHalf: false);
+                var firstHalf = Compare(previous, status.Status, firstHalf: true);
+                var secondHalf = Compare(previous, status.Status, firstHalf: false);
+                if (allGroups)
+                {
+                    status.AllGroupsFirstHalfChange = firstHalf;
+                    status.AllGroupsSecondHalfChange = secondHalf;
+                }
+                else
+                {
+                    status.FirstHalfChange = firstHalf;
+                    status.SecondHalfChange = secondHalf;
+                }
             }
         }
     }

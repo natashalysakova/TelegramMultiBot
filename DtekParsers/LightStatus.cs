@@ -13,6 +13,8 @@ public class LightStatus
 
     public ZoneChangeType FirstHalfChange { get; set; }
     public ZoneChangeType SecondHalfChange { get; set; }
+    public ZoneChangeType AllGroupsFirstHalfChange { get; set; }
+    public ZoneChangeType AllGroupsSecondHalfChange { get; set; }
 
     private double GetPlannedValue()
     {
