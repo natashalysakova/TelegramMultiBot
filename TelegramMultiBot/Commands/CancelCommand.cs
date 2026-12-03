@@ -3,7 +3,7 @@
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("cancel", "Зупинити поточний діалог")]
-internal class CancelCommand(TelegramClientWrapper client, DialogManager dialogManager) : BaseCommand
+internal class CancelCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, DialogManager dialogManager) : BaseCommand
 {
     public override async Task Handle(Message message)
     {

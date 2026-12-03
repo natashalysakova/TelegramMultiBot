@@ -6,7 +6,7 @@ using TelegramMultiBot.Database;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("cookie", "Оновити куку для сайту", isPublic: false)]
-internal class CookieCommand(TelegramClientWrapper client, ILogger<CookieCommand> logger, BoberDbContext context) : BaseCommand
+internal class CookieCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, ILogger<CookieCommand> logger, BoberDbContext context) : BaseCommand
 {
     public override async Task Handle(Message message)
     {

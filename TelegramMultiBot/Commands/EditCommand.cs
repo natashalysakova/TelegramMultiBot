@@ -4,7 +4,7 @@ using Telegram.Bot.Types.Enums;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("edit", "Хз шо це, не пам'ятаю", false)]
-internal class EditCommand(TelegramClientWrapper client, DialogManager dialogManager) : BaseCommand
+internal class EditCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, DialogManager dialogManager) : BaseCommand
 {
     public override bool CanHandle(Message message)
     {

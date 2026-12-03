@@ -1,0 +1,252 @@
+diff --git a/TelegramMultiBot/Commands/AlertsCommand.cs b/TelegramMultiBot/Commands/AlertsCommand.cs
+index ecbc342..a4df657 100644
+--- a/TelegramMultiBot/Commands/AlertsCommand.cs
++++ b/TelegramMultiBot/Commands/AlertsCommand.cs
+@@ -4,11 +4,12 @@ using Telegram.Bot.Extensions;
+ using Telegram.Bot.Types;
+ using Telegram.Bot.Types.Enums;
+ using TelegramMultiBot.Database;
++using TelegramMultiBot.Database.Interfaces;
+ 
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("alerts", "Отримати наявні алерти по локаціях", isPublic: false)]
+-internal class AlertsCommand(TelegramClientWrapper client, ILogger<CookieCommand> logger, BoberDbContext context) : BaseCommand
++internal class AlertsCommand(IBotSender client, ILogger<AlertsCommand> logger, BoberDbContext context) : BaseCommand
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/ButtonsCommand.cs b/TelegramMultiBot/Commands/ButtonsCommand.cs
+index 63e7266..fd8b82d 100644
+--- a/TelegramMultiBot/Commands/ButtonsCommand.cs
++++ b/TelegramMultiBot/Commands/ButtonsCommand.cs
+@@ -5,7 +5,7 @@ using TelegramMultiBot.Database.Interfaces;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("buttons", "Показати кнопки для згенерованого зображення")]
+-internal class ButtonsCommand(TelegramClientWrapper client, IImageDatabaseService databaseService) : BaseCommand
++IBotSender
+ {
+     public async override Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/CancelCommand.cs b/TelegramMultiBot/Commands/CancelCommand.cs
+index 4d074ff..7745e86 100644
+--- a/TelegramMultiBot/Commands/CancelCommand.cs
++++ b/TelegramMultiBot/Commands/CancelCommand.cs
+@@ -3,7 +3,7 @@
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("cancel", "Зупинити поточний діалог")]
+-internal class CancelCommand(TelegramClientWrapper client, DialogManager dialogManager) : BaseCommand
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/CookieCommand.cs b/TelegramMultiBot/Commands/CookieCommand.cs
+index d851918..c70cd47 100644
+--- a/TelegramMultiBot/Commands/CookieCommand.cs
++++ b/TelegramMultiBot/Commands/CookieCommand.cs
+@@ -6,7 +6,7 @@ using TelegramMultiBot.Database;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("cookie", "Оновити куку для сайту", isPublic: false)]
+-internal class CookieCommand(TelegramClientWrapper client, ILogger<CookieCommand> logger, BoberDbContext context) : BaseCommand
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/DeleteCommand.cs b/TelegramMultiBot/Commands/DeleteCommand.cs
+index 2d7ebe3..6501e5a 100644
+--- a/TelegramMultiBot/Commands/DeleteCommand.cs
++++ b/TelegramMultiBot/Commands/DeleteCommand.cs
+@@ -5,7 +5,7 @@ using TelegramMultiBot.Database.Interfaces;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("delete", "Видалити повідомлення від бота")]
+-internal class DeleteCommand(TelegramClientWrapper client, IBotMessageDatabaseService messageDatabaseService) : BaseCommand, IMessageReactionHandler
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+@@ -47,10 +47,9 @@ internal class DeleteCommand(TelegramClientWrapper client, IBotMessageDatabaseSe
+         var info = new BotMessageInfo(messageReaction.Chat.Id, messageReaction.MessageId);
+ 
+         var userId = messageDatabaseService.GetUserId(info);
+-        if (userId == 0)
+-            return;
++        var hasOwner = userId != 0;
+ 
+-        if (messageDatabaseService.IsBotMessage(info) && !messageDatabaseService.IsActiveJob(info) && messageReaction.User.Id == userId )
++        if (messageDatabaseService.IsBotMessage(info) && !messageDatabaseService.IsActiveJob(info) && (!hasOwner || messageReaction.User.Id == userId))
+         {
+             var emojis = messageReaction.NewReaction.Where(x => x.Type == ReactionTypeKind.Emoji).Select(x => (ReactionTypeEmoji)x);
+ 
+diff --git a/TelegramMultiBot/Commands/EditCommand.cs b/TelegramMultiBot/Commands/EditCommand.cs
+index 6920985..1dd564a 100644
+--- a/TelegramMultiBot/Commands/EditCommand.cs
++++ b/TelegramMultiBot/Commands/EditCommand.cs
+@@ -4,7 +4,7 @@ using Telegram.Bot.Types.Enums;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("edit", "Хз шо це, не пам'ятаю", false)]
+-internal class EditCommand(TelegramClientWrapper client, DialogManager dialogManager) : BaseCommand
++IBotSender
+ {
+     public override bool CanHandle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/ForgetCommand.cs b/TelegramMultiBot/Commands/ForgetCommand.cs
+index 3981727..f24a615 100644
+--- a/TelegramMultiBot/Commands/ForgetCommand.cs
++++ b/TelegramMultiBot/Commands/ForgetCommand.cs
+@@ -9,7 +9,7 @@ namespace TelegramMultiBot.Commands;
+ [ServiceKey("forget", "ШІ асистент забуває контекст цього чату")]
+ internal class ForgetCommand(
+     IAssistantDataService assistantDataService,
+-    TelegramClientWrapper clientWrapper,
++    IBotSender
+     AiHelper chatHelper,
+     ILogger<SummarizeCommand> logger,
+     IMessageCacheService messageCacheService) : BaseCommand
+diff --git a/TelegramMultiBot/Commands/GptCommand.cs b/TelegramMultiBot/Commands/GptCommand.cs
+index fab6204..6fee025 100644
+--- a/TelegramMultiBot/Commands/GptCommand.cs
++++ b/TelegramMultiBot/Commands/GptCommand.cs
+@@ -10,7 +10,7 @@ namespace TelegramMultiBot.Commands;
+ [Disabled]
+ internal class GptCommand(
+     IAssistantDataService assistantDataService,
+-    TelegramClientWrapper clientWrapper,
++    IBotSender
+     AiHelper chatHelper,
+     ILogger<SummarizeCommand> logger,
+     IMessageCacheService messageCacheService,
+diff --git a/TelegramMultiBot/Commands/GraficCommand.cs b/TelegramMultiBot/Commands/GraficCommand.cs
+index 5f27cb2..1440951 100644
+--- a/TelegramMultiBot/Commands/GraficCommand.cs
++++ b/TelegramMultiBot/Commands/GraficCommand.cs
+@@ -5,7 +5,7 @@ using TelegramMultiBot.BackgroundServies;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("grafic", "desc", isPublic: false)]
+-internal class GraficCommand(TelegramClientWrapper client, ILogger<GraficCommand> logger, IDtekSiteParserService dtekSiteParserService) : BaseCommand
++IBotSender
+ {
+     public override Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/GroupCommand.cs b/TelegramMultiBot/Commands/GroupCommand.cs
+index 5de9eb6..0bf8327 100644
+--- a/TelegramMultiBot/Commands/GroupCommand.cs
++++ b/TelegramMultiBot/Commands/GroupCommand.cs
+@@ -6,7 +6,7 @@ using TelegramMultiBot.Database;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("group", "Дізнатися групу відключень для адрес цього чату", isPublic: true)]
+-internal class GroupCommand(TelegramClientWrapper client, ILogger<GroupCommand> logger, BoberDbContext context) : BaseCommand
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/HelpCommand.cs b/TelegramMultiBot/Commands/HelpCommand.cs
+index 979eb69..1ca5e3a 100644
+--- a/TelegramMultiBot/Commands/HelpCommand.cs
++++ b/TelegramMultiBot/Commands/HelpCommand.cs
+@@ -7,7 +7,7 @@ using TelegramMultiBot.ImageGeneration;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("help", "Допомога")]
+-internal class HelpCommand(TelegramClientWrapper client, ISqlConfiguationService configuration) : BaseCommand
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/ImagineCommand.cs b/TelegramMultiBot/Commands/ImagineCommand.cs
+index 0912a07..2ddc36d 100644
+--- a/TelegramMultiBot/Commands/ImagineCommand.cs
++++ b/TelegramMultiBot/Commands/ImagineCommand.cs
+@@ -18,7 +18,7 @@ using TelegramMultiBot.ImageGeneration.Exceptions;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("imagine", "Бобер-художник")]
+-internal class ImagineCommand(TelegramClientWrapper client, ISqlConfiguationService configuration, IConfiguration appSettings, ILogger<ImagineCommand> logger, ImageGenearatorQueue imageGenearatorQueue, IImageDatabaseService databaseService) : BaseCommand, ICallbackHandler, IInlineQueryHandler
++IBotSender
+ {
+     private static string imagineCommand = "imagine";
+ 
+diff --git a/TelegramMultiBot/Commands/MonitorDtekCommand.cs b/TelegramMultiBot/Commands/MonitorDtekCommand.cs
+index 8f099a6..73d052b 100644
+--- a/TelegramMultiBot/Commands/MonitorDtekCommand.cs
++++ b/TelegramMultiBot/Commands/MonitorDtekCommand.cs
+@@ -5,7 +5,7 @@
+ //namespace TelegramMultiBot.Commands
+ //{
+ //    [ServiceKey("monitor")]
+-//    internal class MonitorDtekCommand(TelegramClientWrapper client, MonitorService monitorService, ILogger<MonitorDtekCommand> logger) : BaseCommand
++IBotSender
+ //    {
+ //        private string supportedRegions = "регіони що підтримуються: krem - Київська область, kem - м. Київ";
+ 
+diff --git a/TelegramMultiBot/Commands/QueueCommand.cs b/TelegramMultiBot/Commands/QueueCommand.cs
+index edf30b5..2fd09af 100644
+--- a/TelegramMultiBot/Commands/QueueCommand.cs
++++ b/TelegramMultiBot/Commands/QueueCommand.cs
+@@ -8,7 +8,7 @@ using TelegramMultiBot.ImageGeneration;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("queue", "Черга генерації", false)]
+-internal class QueueCommand(TelegramClientWrapper client, ILogger<QueueCommand> logger, ImageGenearatorQueue imageGenearatorQueue, IImageDatabaseService databaseService) : BaseCommand, ICallbackHandler
++IBotSender
+ {
+     public async override Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/ReminderCommand.cs b/TelegramMultiBot/Commands/ReminderCommand.cs
+index 70d2ef2..23be5a8 100644
+--- a/TelegramMultiBot/Commands/ReminderCommand.cs
++++ b/TelegramMultiBot/Commands/ReminderCommand.cs
+@@ -9,7 +9,7 @@ using TelegramMultiBot.Properties;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("reminder", "Бобер-Нагадувач")]
+-internal class ReminderCommand(TelegramClientWrapper client, ILogger<ReminderCommand> logger, DialogManager dialogManager, JobManager jobManager) : BaseCommand, ICallbackHandler
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/StatusCommand.cs b/TelegramMultiBot/Commands/StatusCommand.cs
+index 141cd01..0e733fa 100644
+--- a/TelegramMultiBot/Commands/StatusCommand.cs
++++ b/TelegramMultiBot/Commands/StatusCommand.cs
+@@ -5,7 +5,7 @@ using TelegramMultiBot.ImageGeneration;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("status", "Статус доступних генераторів")]
+-internal class StatusCommand(TelegramClientWrapper client, IServiceProvider serviceProvider) : BaseCommand
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/SummarizeCommand.cs b/TelegramMultiBot/Commands/SummarizeCommand.cs
+index f5a78f4..2b9bb58 100644
+--- a/TelegramMultiBot/Commands/SummarizeCommand.cs
++++ b/TelegramMultiBot/Commands/SummarizeCommand.cs
+@@ -7,7 +7,7 @@ using TelegramMultiBot.Database.Models;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("summarize", "ШІ підсумовує що читав останім часом в чаті")]
+-internal class SummarizeCommand(IAssistantDataService assistantDataService, TelegramClientWrapper clientWrapper, AiHelper summarizeAiHelper, ILogger<SummarizeCommand> logger) : BaseCommand
++IBotSender
+ {
+     public override async Task Handle(Message message)
+     {
+diff --git a/TelegramMultiBot/Commands/SvitloCommand.cs b/TelegramMultiBot/Commands/SvitloCommand.cs
+index b772b1b..e553924 100644
+--- a/TelegramMultiBot/Commands/SvitloCommand.cs
++++ b/TelegramMultiBot/Commands/SvitloCommand.cs
+@@ -8,7 +8,7 @@ using TelegramMultiBot.Commands.Interfaces;
+ namespace TelegramMultiBot.Commands;
+ 
+ [ServiceKey("svitlo", "Бобер-Електрик")]
+-internal class SvitloCommand(TelegramClientWrapper client, MonitorService monitorService, ILogger<SvitloCommand> logger) : BaseCommand, ICallbackHandler
++IBotSender
+ {
+     private string supportedRegions = "регіони що підтримуються: krem - Київська область, kem - м. Київ";
+ 

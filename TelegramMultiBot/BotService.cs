@@ -19,7 +19,7 @@ using TelegramMultiBot.ImageGeneration;
 using TelegramMultiBot.MessageCache;
 
 internal class BotService(
-    TelegramBotClient client,
+    IBotSender client,
     ILogger<BotService> logger,
     JobManager jobManager,
     DialogManager dialogManager,
@@ -75,8 +75,7 @@ internal class BotService(
             DropPendingUpdates = true,
         };
 
-        client.OnUpdate += HandleUpdateAsync;
-        client.OnError += HandleErrorAsync;
+        client.SetUpdateHandlers(HandleUpdateAsync, HandleErrorAsync);
 
         do
         {
@@ -162,7 +161,7 @@ internal class BotService(
         {
             try
             {
-                await client.SendMessage(info.ChatId, info.Caption, messageThreadId: info.MessageThreadId, parseMode: ParseMode.MarkdownV2);
+                await client.SendMessageAsync(info.ChatId, info.Caption, messageThreadId: info.MessageThreadId, parseMode: ParseMode.MarkdownV2);
             }
             catch (Exception ex)
             {
@@ -197,11 +196,11 @@ internal class BotService(
 
             if (media.Count > 0)
             {
-                await client.SendMediaGroup(info.ChatId, media, messageThreadId: info.MessageThreadId);
+                await client.SendMediaAlbumAsync(info.ChatId, media, messageThreadId: info.MessageThreadId);
             }
             else
             {
-                await client.SendMessage(info.ChatId, "Не маю графіків. Сподваюся расія розпалась :3", messageThreadId: info.MessageThreadId);
+                await client.SendMessageAsync(info.ChatId, "Не маю графіків. Сподваюся расія розпалась :3", messageThreadId: info.MessageThreadId);
             }
         }
         catch (Exception ex)
@@ -280,7 +279,7 @@ internal class BotService(
 
             if (string.IsNullOrEmpty(photo))
             {
-                await client.SendMessage(chatId, message, messageThreadId: messageThreadId, linkPreviewOptions: new LinkPreviewOptions() { IsDisabled = true });
+                await client.SendMessageAsync(chatId, message, messageThreadId: messageThreadId, linkPreviewOptions: new LinkPreviewOptions() { IsDisabled = true });
             }
             else
             {
@@ -288,7 +287,7 @@ internal class BotService(
                 //MemoryStream stream = new MemoryStream();
                 //await client.DownloadFileAsync(filePath.FilePath, stream);
                 //var request = new SendPhotoRequest() { ChatId = chatId, Caption = message, Photo = InputFile.FromFileId(photo) };
-                await client.SendPhoto(chatId, InputFile.FromFileId(photo), messageThreadId: messageThreadId, caption: message);
+                await client.SendPhotoAsync(chatId, InputFile.FromFileId(photo), messageThreadId: messageThreadId, caption: message);
             }
 
             //await _client.SendTextMessageAsync(chatId, message, disableWebPagePreview: true);
@@ -316,6 +315,7 @@ internal class BotService(
 
         return Task.CompletedTask;
     }
+
 
     private Task HandleUpdateAsync(Update update)
     {
@@ -390,7 +390,7 @@ internal class BotService(
 
             if (commands.Count == 0)
             {
-                await client.AnswerInlineQuery(inlineQuery.Id, []);
+                await client.AnswerInlineQueryAsync(inlineQuery.Id, []);
                 return;
             }
 
@@ -402,7 +402,7 @@ internal class BotService(
         catch (Exception ex)
         {
             logger.LogError(ex, "{message}", ex.Message);
-            await client.AnswerInlineQuery(inlineQuery.Id, []);
+            await client.AnswerInlineQueryAsync(inlineQuery.Id, []);
         }
     }
 
@@ -425,7 +425,7 @@ internal class BotService(
         catch (Exception ex)
         {
             logger.LogError(ex, "{message}", ex.Message);
-            await client.AnswerCallbackQuery(callbackQuery.Id, "Error:" + ex.Message, true);
+            await client.AnswerCallbackQueryAsync(callbackQuery.Id, "Error:" + ex.Message, true);
         }
     }
 

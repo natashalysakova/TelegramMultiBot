@@ -5,7 +5,7 @@
 //namespace TelegramMultiBot.Commands
 //{
 //    [ServiceKey("monitor")]
-//    internal class MonitorDtekCommand(TelegramClientWrapper client, MonitorService monitorService, ILogger<MonitorDtekCommand> logger) : BaseCommand
+//    internal class MonitorDtekCommand(IBotSender client, MonitorService monitorService, ILogger<MonitorDtekCommand> logger) : BaseCommand
 //    {
 //        private string supportedRegions = "регіони що підтримуються: krem - Київська область, kem - м. Київ";
 

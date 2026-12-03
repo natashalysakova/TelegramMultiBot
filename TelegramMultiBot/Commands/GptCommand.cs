@@ -10,7 +10,7 @@ namespace TelegramMultiBot.Commands;
 [Disabled]
 internal class GptCommand(
     IAssistantDataService assistantDataService,
-    TelegramClientWrapper clientWrapper,
+    IBotSender clientWrapper,
     AiHelper chatHelper,
     ILogger<SummarizeCommand> logger,
     IMessageCacheService messageCacheService,

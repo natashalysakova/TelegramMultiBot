@@ -1,8 +1,9 @@
 ﻿// See https://aka.ms/new-console-template for more information
 using Telegram.Bot.Types;
 using TelegramMultiBot;
+using TelegramMultiBot.Database.Interfaces;
 
-internal class AddJobHandler(TelegramClientWrapper client, JobManager jobManager) : BaseDialogHandler<AddJobDialog>
+internal class AddJobHandler(IBotSender client, JobManager jobManager) : BaseDialogHandler<AddJobDialog>
 {
     public override Func<AddJobDialog, Message, Task<bool>> GetHandler(AddJobDialog dialog)
     {

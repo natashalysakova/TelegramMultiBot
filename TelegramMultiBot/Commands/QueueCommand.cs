@@ -8,7 +8,7 @@ using TelegramMultiBot.ImageGeneration;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("queue", "Черга генерації", false)]
-internal class QueueCommand(TelegramClientWrapper client, ILogger<QueueCommand> logger, ImageGenearatorQueue imageGenearatorQueue, IImageDatabaseService databaseService) : BaseCommand, ICallbackHandler
+internal class QueueCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, ILogger<QueueCommand> logger, ImageGenearatorQueue imageGenearatorQueue, IImageDatabaseService databaseService) : BaseCommand, ICallbackHandler
 {
     public async override Task Handle(Message message)
     {

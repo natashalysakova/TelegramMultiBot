@@ -9,30 +9,42 @@ using TelegramMultiBot.Database.Interfaces;
 
 namespace TelegramMultiBot;
 
-public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabaseService databaseService)
+public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabaseService databaseService) : IBotSender
 {
     public long? BotId { get => client.BotId; }
-    public async Task<User> GetMeAsync()
+
+    public void SetUpdateHandlers(TelegramBotClient.OnUpdateHandler onUpdate, TelegramBotClient.OnErrorHandler onError)
     {
-        return await client.GetMe();
+        client.OnUpdate += onUpdate;
+        client.OnError += onError;
     }
 
-    public async Task<bool> DeleteMessageAsync(Message message)
+    public async Task<User> GetMe(CancellationToken cancellationToken = default)
     {
-        return await DeleteMessageAsync(message.Chat, message.MessageId);
+        return await client.GetMe(cancellationToken);
     }
 
-    public async Task<bool> DeleteMessageAsync(ChatId chatId, int messageId)
+    public async Task SetMyCommands(IEnumerable<BotCommand> commandList, BotCommandScope scope, CancellationToken cancellationToken = default)
+    {
+        await client.SetMyCommands(commandList, scope, cancellationToken: cancellationToken);
+    }
+
+    public async Task<bool> DeleteMessageAsync(Message message, CancellationToken cancellationToken = default)
+    {
+        return await DeleteMessageAsync(message.Chat, message.MessageId, cancellationToken);
+    }
+
+    public async Task<bool> DeleteMessageAsync(ChatId chatId, int messageId, CancellationToken cancellationToken = default)
     {
         var request = new DeleteMessageRequest()
         {
             ChatId = chatId,
             MessageId = messageId
         };
-        return await client.SendRequest(request);
+        return await client.SendRequest(request, cancellationToken);
     }
 
-    public async Task<bool> AnswerCallbackQueryAsync(string id, string? text = null, bool showAlert = false)
+    public async Task<bool> AnswerCallbackQueryAsync(string id, string? text = null, bool showAlert = false, CancellationToken cancellationToken = default)
     {
         var request = new AnswerCallbackQueryRequest()
         {
@@ -40,16 +52,16 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
             Text = text,
             ShowAlert = showAlert
         };
-        return await client.SendRequest(request);
+        return await client.SendRequest(request, cancellationToken);
     }
 
-    public async Task<bool> AnswerInlineQueryAsync(string inlineQueryId, InlineQueryResult[] results)
+    public async Task<bool> AnswerInlineQueryAsync(string inlineQueryId, InlineQueryResult[] results, CancellationToken cancellationToken = default)
     {
         var request = new AnswerInlineQueryRequest() { InlineQueryId = inlineQueryId, Results = results };
-        return await client.SendRequest(request);
+        return await client.SendRequest(request, cancellationToken);
     }
 
-    public async Task<Message> SendMessageAsync(ChatId chatId, string text, ReplyMarkup? replyMarkup = null, int? messageThreadId = null, int? replyMessageId = null, bool disableNotification = default, ParseMode parseMode = default, bool protectContent = default, LinkPreviewOptions? linkPreviewOptions = null)
+    public async Task<Message> SendMessageAsync(ChatId chatId, string text, ReplyMarkup? replyMarkup = null, int? messageThreadId = null, int? replyMessageId = null, bool disableNotification = default, ParseMode parseMode = default, bool protectContent = default, LinkPreviewOptions? linkPreviewOptions = null, CancellationToken cancellationToken = default)
     {
         var request = new SendMessageRequest()
         {
@@ -63,20 +75,20 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
             ParseMode = parseMode,
             ProtectContent = protectContent
         };
-        var botMessage = await client.SendRequest(request);
-        databaseService.AddMessage(new(botMessage.Chat.Id, botMessage.MessageId, botMessage.Chat.Type == ChatType.Private, botMessage.Date));
+        var botMessage = await client.SendRequest(request, cancellationToken);
+        SaveBotMessage(botMessage);
         return botMessage;
     }
-    public async Task<Message> SendMessageAsync(Message message, string text, bool replyToMessage = false, ReplyMarkup? replyMarkup = null, bool disableNotification = default, ParseMode parseMode = default, bool protectContent = default, LinkPreviewOptions? linkPreviewOptions = null)
+    public async Task<Message> SendMessageAsync(Message message, string text, bool replyToMessage = false, ReplyMarkup? replyMarkup = null, bool disableNotification = default, ParseMode parseMode = default, bool protectContent = default, LinkPreviewOptions? linkPreviewOptions = null, CancellationToken cancellationToken = default)
     {
         var messageThreadId = message.IsTopicMessage ? message.MessageThreadId : null;
         var replyToMessageId = message.ReplyToMessage is null ? message.MessageId : message.ReplyToMessage.MessageId;
         var chatId = message.Chat;
 
-        return await SendMessageAsync(chatId, text, replyMarkup, messageThreadId, replyToMessageId, disableNotification, parseMode, protectContent, linkPreviewOptions);
+        return await SendMessageAsync(chatId, text, replyMarkup, messageThreadId, replyToMessageId, disableNotification, parseMode, protectContent, linkPreviewOptions, cancellationToken);
     }
 
-    internal async Task<Message> SendPhotoAsync(ChatId chatId, InputFile photo, int? messageThreadId = null, string? caption = null, bool reply = false, int? messageId = null, ReplyMarkup? markup = null, ParseMode parseMode = default)
+    public async Task<Message> SendPhotoAsync(ChatId chatId, InputFile photo, int? messageThreadId = null, string? caption = null, bool reply = false, int? messageId = null, ReplyMarkup? markup = null, ParseMode parseMode = default, CancellationToken cancellationToken = default)
     {
         var request = new SendPhotoRequest()
         {
@@ -88,32 +100,32 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
             ReplyMarkup = markup,
             ReplyParameters = reply && messageId.HasValue ? new ReplyParameters() { MessageId = messageId.Value, ChatId = chatId } : null
         };
-        var botMessage = await client.SendRequest(request);
-        databaseService.AddMessage(new(botMessage.Chat.Id, botMessage.MessageId, botMessage.Chat.Type == ChatType.Private, botMessage.Date));
+        var botMessage = await client.SendRequest(request, cancellationToken);
+        SaveBotMessage(botMessage);
         return botMessage;
     }
 
-    internal async Task<Message> SendPhotoAsync(Message message, InputFileStream photo, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default)
+    public async Task<Message> SendPhotoAsync(Message message, InputFileStream photo, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default, CancellationToken cancellationToken = default)
     {
-        return await SendPhotoAsync(message.Chat, photo, message.IsTopicMessage ? message.MessageThreadId : null, caption, reply, message.MessageId, markup, parseMode);
+        return await SendPhotoAsync(message.Chat, photo, message.IsTopicMessage ? message.MessageThreadId : null, caption, reply, message.MessageId, markup, parseMode, cancellationToken);
     }
 
-    internal async Task<Message> SendPhotoAsync(JobInfo job, InputFileStream photo, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default)
+    public async Task<Message> SendPhotoAsync(JobInfo job, InputFileStream photo, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default, CancellationToken cancellationToken = default)
     {
-        return await SendPhotoAsync(job.ChatId, photo, job.MessageThreadId, caption, reply, job.MessageId, markup, parseMode);
+        return await SendPhotoAsync(job.ChatId, photo, job.MessageThreadId, caption, reply, job.MessageId, markup, parseMode, cancellationToken);
     }
 
-    internal async Task<Message> SendDocumentAsync(Message message, InputFileStream document, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default)
+    public async Task<Message> SendDocumentAsync(Message message, InputFileStream document, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default, CancellationToken cancellationToken = default)
     {
-        return await SendDocumentAsync(message.Chat, document, message.IsTopicMessage ? message.MessageThreadId : null, caption, reply, message.MessageId, markup, parseMode);
+        return await SendDocumentAsync(message.Chat, document, message.IsTopicMessage ? message.MessageThreadId : null, caption, reply, message.MessageId, markup, parseMode, cancellationToken);
     }
 
-    internal async Task<Message> SendDocumentAsync(JobInfo job, InputFileStream document, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default)
+    public async Task<Message> SendDocumentAsync(JobInfo job, InputFileStream document, string? caption = null, bool reply = false, ReplyMarkup? markup = null, ParseMode parseMode = default, CancellationToken cancellationToken = default)
     {
-        return await SendDocumentAsync(job.ChatId, document, job.MessageThreadId, caption, reply, job.MessageId, markup, parseMode);
+        return await SendDocumentAsync(job.ChatId, document, job.MessageThreadId, caption, reply, job.MessageId, markup, parseMode, cancellationToken);
     }
 
-    internal async Task<Message> SendDocumentAsync(ChatId chatId, InputFileStream document, int? messageThreadId = null, string? caption = null, bool reply = false, int? messageId = null, ReplyMarkup? markup = null, ParseMode parseMode = default)
+    public async Task<Message> SendDocumentAsync(ChatId chatId, InputFileStream document, int? messageThreadId = null, string? caption = null, bool reply = false, int? messageId = null, ReplyMarkup? markup = null, ParseMode parseMode = default, CancellationToken cancellationToken = default)
     {
         var request = new SendDocumentRequest()
         {
@@ -126,15 +138,15 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
             ReplyParameters = reply && messageId.HasValue ? new ReplyParameters() { MessageId = messageId.Value, ChatId = chatId } : null
         };
 
-        var botMessage = await client.SendRequest(request);
-        databaseService.AddMessage(new(botMessage.Chat.Id, botMessage.MessageId, botMessage.Chat.Type == ChatType.Private, botMessage.Date));
+        var botMessage = await client.SendRequest(request, cancellationToken);
+        SaveBotMessage(botMessage);
         return botMessage;
     }
-    internal async Task<Message[]> SendMediaAlbumAsync(JobInfo job, IEnumerable<IAlbumInputMedia> media)
+    public async Task<Message[]> SendMediaAlbumAsync(JobInfo job, IEnumerable<IAlbumInputMedia> media, CancellationToken cancellationToken = default)
     {
-        return await SendMediaAlbumAsync(job.ChatId, media, job.MessageThreadId, job.MessageId);
+        return await SendMediaAlbumAsync(job.ChatId, media, job.MessageThreadId, job.MessageId, cancellationToken);
     }
-    internal async Task<Message[]> SendMediaAlbumAsync(ChatId chatId, IEnumerable<IAlbumInputMedia> media, int? messageThreadId = null, int? replyToMessageId = null)
+    public async Task<Message[]> SendMediaAlbumAsync(ChatId chatId, IEnumerable<IAlbumInputMedia> media, int? messageThreadId = null, int? replyToMessageId = null, CancellationToken cancellationToken = default)
     {
         var request = new SendMediaGroupRequest()
         {
@@ -144,12 +156,27 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
             ReplyParameters = replyToMessageId.HasValue ? new ReplyParameters() { MessageId = replyToMessageId.Value, ChatId = chatId } : null,
         };
 
-        var botMessages = await client.SendRequest(request);
-        foreach (var item in botMessages)
-        {
-            databaseService.AddMessage(new(item.Chat.Id, item.MessageId, item.Chat.Type == ChatType.Private, item.Date));
-        }
+        var botMessages = await client.SendRequest(request, cancellationToken);
+        SaveBotMessages(botMessages);
         return botMessages;
+    }
+
+    public async Task<Message> SendVideoAsync(ChatId chatId, InputFile video, int? messageThreadId = null, string? caption = null, int? width = null, int? height = null, bool supportsStreaming = true, CancellationToken cancellationToken = default)
+    {
+        var request = new SendVideoRequest()
+        {
+            ChatId = chatId,
+            Video = video,
+            MessageThreadId = messageThreadId,
+            Caption = caption,
+            Width = width,
+            Height = height,
+            SupportsStreaming = supportsStreaming
+        };
+
+        var botMessage = await client.SendRequest(request, cancellationToken);
+        SaveBotMessage(botMessage);
+        return botMessage;
     }
 
     internal async Task<Message> EditMessageReplyMarkupAsync(Message message, InlineKeyboardMarkup? keys = null)
@@ -192,7 +219,7 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
         return await EditMessageTextAsync(message.Chat, message.MessageId, text, keyboardMarkup, parseMode, linkPreviewOptions);
     }
 
-    public async Task<Message> EditMessageTextAsync(ChatId chatId, int messageId, string text, InlineKeyboardMarkup? keyboardMarkup = null, ParseMode parseMode = default, LinkPreviewOptions? linkPreviewOptions = null)
+    public async Task<Message> EditMessageTextAsync(ChatId chatId, int messageId, string text, InlineKeyboardMarkup? keyboardMarkup = null, ParseMode parseMode = default, LinkPreviewOptions? linkPreviewOptions = null, CancellationToken cancellationToken = default)
     {
         var request = new EditMessageTextRequest()
         {
@@ -203,7 +230,7 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
             ParseMode = parseMode,
             LinkPreviewOptions = linkPreviewOptions
         };
-        return await client.SendRequest(request);
+        return await client.SendRequest(request, cancellationToken);
     }
 
     public async Task<MessageId> CopyMessageAsync(ChatId destinationChatId, ChatId originalChatId, int messageId)
@@ -212,10 +239,10 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
         return await client.SendRequest(request);
     }
 
-    public async Task<ChatMember> GetChatMemberAsync(ChatId chatId, long userId)
+    public async Task<ChatMember> GetChatMemberAsync(ChatId chatId, long userId, CancellationToken cancellationToken = default)
     {
         var request = new GetChatMemberRequest() { ChatId = chatId, UserId = userId };
-        return await client.SendRequest(request);
+        return await client.SendRequest(request, cancellationToken);
     }
 
     internal async Task<string> GetFileUrl(string fileId)
@@ -229,5 +256,18 @@ public class TelegramClientWrapper(TelegramBotClient client, IBotMessageDatabase
     {
         await using Stream fileStream = System.IO.File.Create(destination);
         await client.DownloadFile(filePath, fileStream);
+    }
+
+    private void SaveBotMessage(Message botMessage)
+    {
+        databaseService.AddMessage(new(botMessage.Chat.Id, botMessage.MessageId, botMessage.Chat.Type == ChatType.Private, botMessage.Date));
+    }
+
+    private void SaveBotMessages(IEnumerable<Message> botMessages)
+    {
+        foreach (var item in botMessages)
+        {
+            SaveBotMessage(item);
+        }
     }
 }

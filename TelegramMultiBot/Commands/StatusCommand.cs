@@ -5,7 +5,7 @@ using TelegramMultiBot.ImageGeneration;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("status", "Статус доступних генераторів")]
-internal class StatusCommand(TelegramClientWrapper client, IServiceProvider serviceProvider) : BaseCommand
+internal class StatusCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, IServiceProvider serviceProvider) : BaseCommand
 {
     public override async Task Handle(Message message)
     {

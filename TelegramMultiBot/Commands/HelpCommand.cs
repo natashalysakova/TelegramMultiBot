@@ -7,7 +7,7 @@ using TelegramMultiBot.ImageGeneration;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("help", "Допомога")]
-internal class HelpCommand(TelegramClientWrapper client, ISqlConfiguationService configuration) : BaseCommand
+internal class HelpCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, ISqlConfiguationService configuration) : BaseCommand
 {
     public override async Task Handle(Message message)
     {

@@ -5,7 +5,7 @@ using TelegramMultiBot.Database.Interfaces;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("delete", "Видалити повідомлення від бота")]
-internal class DeleteCommand(TelegramClientWrapper client, IBotMessageDatabaseService messageDatabaseService) : BaseCommand, IMessageReactionHandler
+internal class DeleteCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, IBotMessageDatabaseService messageDatabaseService) : BaseCommand, IMessageReactionHandler
 {
     public override async Task Handle(Message message)
     {
@@ -47,10 +47,9 @@ internal class DeleteCommand(TelegramClientWrapper client, IBotMessageDatabaseSe
         var info = new BotMessageInfo(messageReaction.Chat.Id, messageReaction.MessageId);
 
         var userId = messageDatabaseService.GetUserId(info);
-        if (userId == 0)
-            return;
+        var hasOwner = userId != 0;
 
-        if (messageDatabaseService.IsBotMessage(info) && !messageDatabaseService.IsActiveJob(info) && messageReaction.User.Id == userId )
+        if (messageDatabaseService.IsBotMessage(info) && !messageDatabaseService.IsActiveJob(info) && (!hasOwner || messageReaction.User.Id == userId))
         {
             var emojis = messageReaction.NewReaction.Where(x => x.Type == ReactionTypeKind.Emoji).Select(x => (ReactionTypeEmoji)x);
 

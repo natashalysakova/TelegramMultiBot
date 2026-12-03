@@ -5,7 +5,7 @@ using TelegramMultiBot.BackgroundServies;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("grafic", "desc", isPublic: false)]
-internal class GraficCommand(TelegramClientWrapper client, ILogger<GraficCommand> logger, IDtekSiteParserService dtekSiteParserService) : BaseCommand
+internal class GraficCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, ILogger<GraficCommand> logger, IDtekSiteParserService dtekSiteParserService) : BaseCommand
 {
     public override Task Handle(Message message)
     {

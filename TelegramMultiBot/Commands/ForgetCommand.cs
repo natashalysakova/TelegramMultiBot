@@ -9,7 +9,7 @@ namespace TelegramMultiBot.Commands;
 [ServiceKey("forget", "ШІ асистент забуває контекст цього чату")]
 internal class ForgetCommand(
     IAssistantDataService assistantDataService,
-    TelegramClientWrapper clientWrapper,
+    IBotSender clientWrapper,
     AiHelper chatHelper,
     ILogger<SummarizeCommand> logger,
     IMessageCacheService messageCacheService) : BaseCommand

@@ -6,7 +6,7 @@ using TelegramMultiBot.Database;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("group", "Дізнатися групу відключень для адрес цього чату", isPublic: true)]
-internal class GroupCommand(TelegramClientWrapper client, ILogger<GroupCommand> logger, BoberDbContext context) : BaseCommand
+internal class GroupCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, ILogger<GroupCommand> logger, BoberDbContext context) : BaseCommand
 {
     public override async Task Handle(Message message)
     {

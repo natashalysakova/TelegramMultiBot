@@ -18,7 +18,7 @@ using TelegramMultiBot.ImageGeneration.Exceptions;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("imagine", "Бобер-художник")]
-internal class ImagineCommand(TelegramClientWrapper client, ISqlConfiguationService configuration, IConfiguration appSettings, ILogger<ImagineCommand> logger, ImageGenearatorQueue imageGenearatorQueue, IImageDatabaseService databaseService) : BaseCommand, ICallbackHandler, IInlineQueryHandler
+internal class ImagineCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, ISqlConfiguationService configuration, IConfiguration appSettings, ILogger<ImagineCommand> logger, ImageGenearatorQueue imageGenearatorQueue, IImageDatabaseService databaseService) : BaseCommand, ICallbackHandler, IInlineQueryHandler
 {
     private static string imagineCommand = "imagine";
 

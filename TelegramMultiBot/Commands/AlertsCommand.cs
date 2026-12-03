@@ -4,11 +4,12 @@ using Telegram.Bot.Extensions;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using TelegramMultiBot.Database;
+using TelegramMultiBot.Database.Interfaces;
 
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("alerts", "Отримати наявні алерти по локаціях", isPublic: false)]
-internal class AlertsCommand(TelegramClientWrapper client, ILogger<CookieCommand> logger, BoberDbContext context) : BaseCommand
+internal class AlertsCommand(IBotSender client, ILogger<AlertsCommand> logger, BoberDbContext context) : BaseCommand
 {
     public override async Task Handle(Message message)
     {

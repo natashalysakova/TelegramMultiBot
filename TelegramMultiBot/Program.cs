@@ -187,7 +187,7 @@ internal class Program
         _ = serviceCollection.AddSingleton(new TelegramBotClient(botKey, cancellationToken: new CancellationToken()) { Timeout = TimeSpan.FromSeconds(600) });
 
         _ = serviceCollection.AddScoped<BotService>();
-        _ = serviceCollection.AddScoped<TelegramClientWrapper>();
+        _ = serviceCollection.AddScoped<IBotSender>(provider => provider.GetRequiredService<TelegramClientWrapper>());
         _ = serviceCollection.AddScoped<ImageGenerator>();
 
         _ = serviceCollection.AddSingleton<IPhrasesService, PhrasesService>();

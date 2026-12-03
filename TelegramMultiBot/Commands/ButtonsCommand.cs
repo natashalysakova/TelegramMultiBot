@@ -5,7 +5,7 @@ using TelegramMultiBot.Database.Interfaces;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("buttons", "Показати кнопки для згенерованого зображення")]
-internal class ButtonsCommand(TelegramClientWrapper client, IImageDatabaseService databaseService) : BaseCommand
+internal class ButtonsCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, IImageDatabaseService databaseService) : BaseCommand
 {
     public async override Task Handle(Message message)
     {

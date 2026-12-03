@@ -9,7 +9,7 @@ using TelegramMultiBot.Properties;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("reminder", "Бобер-Нагадувач")]
-internal class ReminderCommand(TelegramClientWrapper client, ILogger<ReminderCommand> logger, DialogManager dialogManager, JobManager jobManager) : BaseCommand, ICallbackHandler
+internal class ReminderCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, ILogger<ReminderCommand> logger, DialogManager dialogManager, JobManager jobManager) : BaseCommand, ICallbackHandler
 {
     public override async Task Handle(Message message)
     {

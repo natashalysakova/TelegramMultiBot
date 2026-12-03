@@ -2,11 +2,10 @@
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Telegram.Bot;
-using Telegram.Bot.Requests;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using TelegramMultiBot.Database;
+using TelegramMultiBot.Database.Interfaces;
 using VideoDownloader.Client;
 
 namespace VideoDownloader;
@@ -17,7 +16,7 @@ public interface IVideoProcessHandler
     Task ProcessDownloads(CancellationToken cancellationToken);
 }
 
-public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, TelegramBotClient telegramBotClient, MeTubeClient meTubeClient, BoberDbContext db) : IVideoProcessHandler
+public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, IBotSender botSender, MeTubeClient meTubeClient, BoberDbContext db) : IVideoProcessHandler
 {
     public async Task ProcessDownloads(CancellationToken cancellationToken)
     {
@@ -139,25 +138,23 @@ public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, TelegramBo
 
             if (!sendWithCaption)
             {
-                await telegramBotClient.SendRequest(new SendMessageRequest
-                {
-                    ChatId = chatId,
-                    Text = $"Повідомлення від {job.RequestedBy}:\n{job.UserComment}",
-                    MessageThreadId = job.MessageThreadId == 0 ? null : job.MessageThreadId,
-                    DisableNotification = true,
-                }, cancellationToken);
+                await botSender.SendMessageAsync(
+                    chatId,
+                    $"Повідомлення від {job.RequestedBy}:\n{job.UserComment}",
+                    messageThreadId: job.MessageThreadId == 0 ? null : job.MessageThreadId,
+                    disableNotification: true,
+                    cancellationToken: cancellationToken);
             }
-            await telegramBotClient.SendRequest(new SendVideoRequest
-            {
-                ChatId = chatId,
-                Video = inputFile,
-                Width = videoWidth,
-                Height = videoHeight,
-                MessageThreadId = job.MessageThreadId == 0 ? null : job.MessageThreadId,
-                Caption = caption,
-                ShowCaptionAboveMedia = false,
-                SupportsStreaming = true
-            }, cancellationToken);
+
+            await botSender.SendVideoAsync(
+                chatId,
+                inputFile,
+                messageThreadId: job.MessageThreadId == 0 ? null : job.MessageThreadId,
+                caption: caption,
+                width: videoWidth,
+                height: videoHeight,
+                supportsStreaming: true,
+                cancellationToken: cancellationToken);
 
 
 
@@ -293,12 +290,11 @@ public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, TelegramBo
             else if (entry.State != EntityState.Detached)
                 db.VideoDownloads.Remove(job);
 
-            await telegramBotClient.SendRequest(new SendMessageRequest()
-            {
-                ChatId = job.ChatId,
-                MessageThreadId = job.MessageThreadId,
-                Text = $"{job.RequestedBy}: {text}" + (job.UserComment != null ? $"\n{job.UserComment}" : string.Empty)
-            }, cancellationToken);
+            await botSender.SendMessageAsync(
+                job.ChatId,
+                $"{job.RequestedBy}: {text}" + (job.UserComment != null ? $"\n{job.UserComment}" : string.Empty),
+                messageThreadId: job.MessageThreadId,
+                cancellationToken: cancellationToken);
         }
         else
         {
@@ -327,11 +323,7 @@ public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, TelegramBo
 
         try
         {
-            await telegramBotClient.SendRequest(new DeleteMessageRequest
-            {
-                ChatId = new ChatId(job.ChatId),
-                MessageId = job.BotMessage
-            }, cancellationToken);
+            await botSender.DeleteMessageAsync(new ChatId(job.ChatId), job.BotMessage, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -357,11 +349,7 @@ public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, TelegramBo
         // only for last job for that specific message - remove the message
         try
         {
-            await telegramBotClient.SendRequest(new DeleteMessageRequest
-            {
-                ChatId = new ChatId(job.ChatId),
-                MessageId = job.MessageToDelete.Value
-            }, cancellationToken);
+            await botSender.DeleteMessageAsync(new ChatId(job.ChatId), job.MessageToDelete.Value, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -376,17 +364,16 @@ public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, TelegramBo
 
         try
         {
-            await telegramBotClient.SendRequest(new EditMessageTextRequest
-            {
-                ChatId = new ChatId(job.ChatId),
-                MessageId = job.BotMessage,
-                Text = text,
-                LinkPreviewOptions = new LinkPreviewOptions()
+            await botSender.EditMessageTextAsync(
+                new ChatId(job.ChatId),
+                job.BotMessage,
+                text,
+                linkPreviewOptions: new LinkPreviewOptions()
                 {
                     IsDisabled = false,
                     PreferLargeMedia = true
-                }
-            }, cancellationToken);
+                },
+                cancellationToken: cancellationToken);
         }
         catch (Exception ex)
         {
@@ -407,26 +394,20 @@ public class VideoProcessHandler(ILogger<VideoProcessHandler> logger, TelegramBo
         var userComment = GetUserComment(message.Text, links);
 
         bool canDeleteMessages = false;
-        var bot = await telegramBotClient.GetChatMember(message.Chat, telegramBotClient.BotId);
+        var bot = await botSender.GetChatMemberAsync(message.Chat, botSender.BotId!.Value, cancellationToken);
         canDeleteMessages = bot.Status == ChatMemberStatus.Administrator || message.Chat.Type == ChatType.Private;
 
         foreach (var link in links)
         {
             string statusText = $"⏳ Завантаження відео...";
 
-            //var statusMessage = await telegramBotClient.SendMessageAsync(message, statusText, !canDeleteMessages, disableNotification: true);
-            var statusMessage = await telegramBotClient.SendRequest(new SendMessageRequest
-            {
-                ChatId = message.Chat.Id,
-                MessageThreadId = message.MessageThreadId,
-                DisableNotification = true,
-                Text = statusText,
-                ReplyParameters = new ReplyParameters
-                {
-                    ChatId = message.Chat.Id,
-                    MessageId = message.MessageId
-                }
-            });
+            var statusMessage = await botSender.SendMessageAsync(
+                message.Chat.Id,
+                statusText,
+                messageThreadId: message.MessageThreadId,
+                replyMessageId: message.MessageId,
+                disableNotification: true,
+                cancellationToken: cancellationToken);
             var presets = GetPresetList(link);
             var id = Guid.NewGuid();
 

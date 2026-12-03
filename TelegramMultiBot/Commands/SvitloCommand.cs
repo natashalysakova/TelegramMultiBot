@@ -8,7 +8,7 @@ using TelegramMultiBot.Commands.Interfaces;
 namespace TelegramMultiBot.Commands;
 
 [ServiceKey("svitlo", "Бобер-Електрик")]
-internal class SvitloCommand(TelegramClientWrapper client, MonitorService monitorService, ILogger<SvitloCommand> logger) : BaseCommand, ICallbackHandler
+internal class SvitloCommand(TelegramMultiBot.Database.Interfaces.IBotSender client, MonitorService monitorService, ILogger<SvitloCommand> logger) : BaseCommand, ICallbackHandler
 {
     private string supportedRegions = "регіони що підтримуються: krem - Київська область, kem - м. Київ";
 
