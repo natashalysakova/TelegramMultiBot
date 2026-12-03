@@ -152,7 +152,7 @@ public class ScheduleParser
             return string.Empty;
         }
         
-        return attentionNode.InnerText.Trim();
+        return HtmlEntity.DeEntitize(attentionNode.InnerText).Trim();
     }
 
     private string? GenerateGroupDataSnapshot(List<RealSchedule> realSchedule, string groupCode)

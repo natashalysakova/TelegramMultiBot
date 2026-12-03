@@ -8,7 +8,10 @@
 </head>
 <body id="body">
     <div id="mainContainer" class="container" width="auto">
-        <div id="attention">
+        <div class="attention">
+            TEXT
+        </div>
+        <div class="warning">
             TEXT
         </div>
         <div id="schedule-header" class="schedule-header">Графік відключень:</div>
@@ -90,12 +93,12 @@
                         <td class="yes"></td>
                         <td class="yes"></td>
                         <td class="yes"></td>
-                        <td class="second"></td>
+                        <td class="second second-removed"></td>
+                        <td class="no first-removed second-removed"></td>
                         <td class="no"></td>
                         <td class="no"></td>
-                        <td class="no"></td>
-                        <td class="first"></td>
-                        <td class="yes"></td>
+                        <td class="first second-restored"></td>
+                        <td class="yes first-restored second-restored"></td>
                         <td class="yes"></td>
                         <td class="yes"></td>
                         <td class="yes"></td>
@@ -114,7 +117,6 @@
                     </tr>
                 </thead>
                 <tbody id="schedule-body">
-
                 </tbody>
             </table>
 
@@ -149,6 +151,18 @@
                             <td class="no-border">Світло можливо не буде перші 30 хв.</td>
                             <td class="msecond legend-icon"></td>
                             <td class="no-border">Світло можливо не буде другі 30 хв.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="legend-changes" class="legend">
+                <table>
+                    <tbody>
+                        <tr>
+                            <td class="yes first-restored second-restored legend-icon"></td>
+                            <td class="no-border">Світло додано</td>
+                            <td class="no first-removed second-removed legend-icon"></td>
+                            <td class="no-border">Світло забрали</td>
                         </tr>
                     </tbody>
                 </table>

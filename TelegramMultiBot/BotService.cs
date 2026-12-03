@@ -180,6 +180,7 @@ internal class BotService(
         }
 
 
+        var caption = info.Caption;
         var streams = new List<Stream>();
         try
         {
@@ -202,8 +203,8 @@ internal class BotService(
                 var inputFile = InputFile.FromStream(stream, Path.GetFileName(image));
                 singleImage = inputFile;
                 IAlbumInputMedia mediaItem = sendAsDocument
-                    ? new InputMediaDocument(inputFile) { Caption = info.Caption }
-                    : new InputMediaPhoto(inputFile) { Caption = info.Caption };
+                    ? new InputMediaDocument(inputFile) { Caption = caption }
+                    : new InputMediaPhoto(inputFile) { Caption = caption };
                 media.Add(mediaItem);
             }
 
@@ -216,7 +217,7 @@ internal class BotService(
                 }
                 if (requireAllImages && media.Count == 1 && singleImage != null)
                 {
-                    await client.SendPhoto(info.ChatId, singleImage, caption: info.Caption, messageThreadId: info.MessageThreadId);
+                    await client.SendPhoto(info.ChatId, singleImage, caption: caption, messageThreadId: info.MessageThreadId);
                 }
                 else
                 {

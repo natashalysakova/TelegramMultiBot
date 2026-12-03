@@ -119,6 +119,7 @@ public class  ImageGenerationTests
         var schedule = new Schedule
         {
             Location = "Test",
+            AttentionNote = "ATTENTION_NOTE_SENT_IN_TELEGRAM_MESSAGE",
             Groups =
             [
                 new ScheduleGroup { Id = "1", GroupName = "Group 1" },
@@ -155,6 +156,7 @@ public class  ImageGenerationTests
         var images = (await generator.GenerateRealScheduleSingleGroupImages(schedule)).ToList();
 
         Assert.AreEqual(2, images.Count);
+        Assert.IsTrue(images.All(image => image.HtmlContent.Contains(schedule.AttentionNote)));
         Assert.IsTrue(images.All(image => image.Date == 123 && image.ImageData != null
             && image.ImageData.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })));
         Assert.AreEqual(456L, images.Single(image => image.Group == "1").LastScheduleDay);

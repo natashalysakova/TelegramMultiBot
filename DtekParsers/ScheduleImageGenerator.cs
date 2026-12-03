@@ -24,7 +24,9 @@ public class ScheduleImageGenerator
             $"Графік відключень {schedule.Location}",
             schedule.Groups,
             schedule.TimeZones.OrderBy(x => x.Id).Select(x => x.Short),
-            schedule.RealSchedule, schedule.AttentionNote, false,
+            schedule.RealSchedule, 
+            schedule.AttentionNote, 
+            false,
             schedule.RealSchedule.Min(x => x.DateTimeStamp));
     }
 
@@ -34,7 +36,9 @@ public class ScheduleImageGenerator
             $"Графік можливих відключень {schedule.Location}",
             schedule.Groups,
             schedule.TimeZones.OrderBy(x => x.Id).Select(x => x.Short),
-            schedule.PlannedSchedule, schedule.AttentionNote, true,
+            schedule.PlannedSchedule, 
+            schedule.AttentionNote, 
+            true,
             schedule.RealSchedule.Min(x => x.DateTimeStamp));
     }
 
@@ -42,7 +46,7 @@ public class ScheduleImageGenerator
         string title,
         IEnumerable<ScheduleGroup> groups,
         IEnumerable<string> timeZones,
-        IEnumerable<BaseSchedule> days, string attentonNote, bool isPlanned, long scheduleDay)
+        IEnumerable<BaseSchedule> days, string attentionNote, bool isPlanned, long scheduleDay)
     {
         var requests = new List<ImageGenerationModel>();
         foreach (var group in groups)
@@ -60,7 +64,7 @@ public class ScheduleImageGenerator
                 }),
             };
 
-            var html = await GenerateScheduleBody($"{title}", [printTable], attentonNote);
+            var html = await GenerateScheduleBody($"{title}", [printTable], attentionNote);
 
             requests.Add(new ImageGenerationModel
             {
@@ -279,7 +283,7 @@ public class ScheduleImageGenerator
         else
         {
             attention.InnerHtml = attentionNote;
-            if( AttentionWarningLookupList.Any(x => attentionNote.ToLower().Contains(x)) )
+            if (AttentionWarningLookupList.Any(x => attentionNote.ToLower().Contains(x)))
             {
                 attention.Attributes.Append("class", "warning");
             }
@@ -288,10 +292,11 @@ public class ScheduleImageGenerator
                 attention.Attributes.Append("class", "attention");
             }
         }
+
         //var fileName = $"{groupName}_{updated.ToString("ddMMyyyyHHmmss")}_{name_suffix}.html";
         return doc.DocumentNode.OuterHtml;
     }
-    private IEnumerable<string> AttentionWarningLookupList = 
+    private IEnumerable<string> AttentionWarningLookupList =
         new List<string> { "екстрені", "аварійні", "аварія", "аварію" };
     private async Task<List<ImageGenerationModel>> GetHtmlImage(List<ImageGenerationModel> requests)
     {
