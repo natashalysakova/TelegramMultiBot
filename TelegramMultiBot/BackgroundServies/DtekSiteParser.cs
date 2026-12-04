@@ -184,7 +184,7 @@ public class DtekSiteParser : BackgroundService
 
                 await CreateMissingAddreses(dbservice, address, buildingInfos);
 
-                var validatedBuilding = address.Number.ValidateAndTrimCyrillicText();
+                var validatedBuilding = address.Number.ValidateAndTrimBuildingNumber();
                 var buildingInfo = buildingInfos[validatedBuilding];
                 var fetchedInfo = JsonSerializer.Serialize(buildingInfo);
 
@@ -210,7 +210,8 @@ public class DtekSiteParser : BackgroundService
             : JsonSerializer.Deserialize<BuildingInfo>(address.LastFetchedInfo)
                 ?? throw new InvalidOperationException("Address information is null");
 
-        if (previousInfo == null || MonitorService.FormatAddressInfo(previousInfo) != MonitorService.FormatAddressInfo(buildingInfo))
+        // Compare the previous and current addres group information. If they differ, mark the address as needing to be sent.
+        if (previousInfo == null || previousInfo.Type != buildingInfo.Type || !previousInfo.SubTypeReason.SequenceEqual(buildingInfo.SubTypeReason))
         {
             address.ShouldBeSent = true;
         }
@@ -220,7 +221,7 @@ public class DtekSiteParser : BackgroundService
 
     private async Task CreateMissingAddreses(IMonitorDataService dbservice, AddressJob address, Dictionary<string, BuildingInfo> buildingInfos)
     {
-        var validatedBuilding = address.Number.ValidateAndTrimCyrillicText();
+        var validatedBuilding = address.Number.ValidateAndTrimBuildingNumber();
         var validatedStreet = address.Street.ValidateAndTrimCyrillicText();
         var validatedCity = address.City.ValidateAndTrimCyrillicText();
         var region = address.Location.Region;

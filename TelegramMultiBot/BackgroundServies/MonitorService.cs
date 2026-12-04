@@ -2,6 +2,7 @@
 using DtekParsers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using TelegramMultiBot.Database;
 using TelegramMultiBot.Database.Interfaces;
 using TelegramMultiBot.Database.Models;
 using TelegramMultiBot.ImageCompare;
@@ -81,22 +82,22 @@ public class MonitorService
 
                 var addresInfo = JsonSerializer.Deserialize<BuildingInfo>(addressJob.LastFetchedInfo!)
                     ?? throw new InvalidOperationException("Address information is null");
-                if (addressJob.ShouldBeSent)
-                {
-                    var info = new SendInfo()
-                    {
-                        Type = BotMessageType.AddressJobInfo,
-                        ChatId = addressJob.ChatId,
-                        MessageThreadId = addressJob.MessageThreadId,
-                        Filenames = new List<string>(),
-                        Caption = $"🏘 {addressJob.City.Escaped()} {addressJob.Street.Escaped()} {addressJob.Number.Escaped()}\n" +
-                            FormatAddressInfo(addresInfo),
-                    };
+                //if (addressJob.ShouldBeSent)
+                //{
+                //    var info = new SendInfo()
+                //    {
+                //        Type = BotMessageType.AddressJobInfo,
+                //        ChatId = addressJob.ChatId,
+                //        MessageThreadId = addressJob.MessageThreadId,
+                //        Filenames = new List<string>(),
+                //        Caption = $"🏘 {addressJob.City.Escaped()} {addressJob.Street.Escaped()} {addressJob.Number.Escaped()}\n" +
+                //            FormatAddressInfo(addresInfo),
+                //    };
 
-                    ReadyToSend?.Invoke(info);
-                    addressJob.ShouldBeSent = false;
-                    await dbservice.ApplyChanges();
-                }
+                //    ReadyToSend?.Invoke(info);
+                //    addressJob.ShouldBeSent = false;
+                //    await dbservice.ApplyChanges();
+                //}
 
                 await SendAddressScheduleUpdates(dbservice, addressJob, addresInfo, groups);
             }
@@ -545,6 +546,68 @@ public class MonitorService
         return await dataService.GetSubscriptionList(chatId, region);
     }
 
+    public async Task<bool> FetchBuildingsForStreet(Guid streetId)
+    {
+        using var scope = _serviceProvider.CreateScope();
+        var dataService = scope.ServiceProvider.GetRequiredService<IMonitorDataService>();
+
+        try
+        {
+            var street = await dataService.Get<Street>(streetId);
+            var city = street is null ? null : await dataService.Get<City>(street.CityId);
+            var location = city is null ? null : await dataService.Get<ElectricityLocation>(city.LocationId);
+            if (street is null || city is null || location is null)
+            {
+                _logger.LogWarning("Cannot fetch buildings: street {streetId} or its city/location was not found", streetId);
+                return false;
+            }
+
+            var buildings = (await dataService.GetAvailableBuildingsByStreet(street.Id)).ToList();
+            if (buildings.Count > 0)
+            {
+                return true;
+            }
+
+            var configurationService = scope.ServiceProvider.GetRequiredService<ISqlConfiguationService>();
+            var addressParser = new AddressParser(configurationService);
+            var buildingInfos = await addressParser.ParseAddress(location, city.Name, street.Name, DateTimeOffset.Now);
+
+            foreach (var (number, info) in buildingInfos)
+            {
+                var validatedNumber = number.ValidateAndTrimBuildingNumber();
+                if (string.IsNullOrWhiteSpace(validatedNumber) ||
+                    buildings.Any(building => string.Equals(building.Number, validatedNumber, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                var building = new Building
+                {
+                    Id = Guid.NewGuid(),
+                    StreetId = street.Id,
+                    Number = validatedNumber,
+                    GroupNames = info.SubTypeReason.ToList()
+                };
+                await dataService.Add(building, saveChanges: false);
+                buildings.Add(building);
+            }
+
+            if (buildings.Count > 0)
+            {
+                await dataService.ApplyChanges();
+                _logger.LogInformation("Fetched and saved {buildingCount} buildings for {city}, {street}",
+                    buildings.Count, city.Name, street.Name);
+            }
+
+            return buildings.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch buildings for street {streetId}", streetId);
+            return false;
+        }
+    }
+
     internal async Task AddAddressJob(long chatId, string region, string city, string street, string number, int? messageThreadId)
     {
         using var scope = _serviceProvider.CreateScope();
@@ -562,7 +625,7 @@ public class MonitorService
             LocationId = location.Id,
             City = city.ValidateAndTrimCyrillicText(),
             Street = street.ValidateAndTrimCyrillicText(),
-            Number = number.ValidateAndTrimCyrillicText(),
+            Number = number.ValidateAndTrimBuildingNumber(),
             MessageThreadId = messageThreadId,
             ShouldBeSent = true,
             IsActive = true

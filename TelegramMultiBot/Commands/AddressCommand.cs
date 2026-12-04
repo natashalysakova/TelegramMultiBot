@@ -17,6 +17,12 @@ internal class AddressCommand(
         ILogger<AddressCommand> logger) : BaseCommand, ICallbackHandler, IInlineQueryHandler
 {
     private const int SelectionPageSize = 10;
+    private const string AllLetters = "*";
+    private static readonly string[] SettlementPrefixes = ["с-ще", "смт.", "хут.", "смт", "хут", "м.", "с."];
+    private static readonly string[] StreetPrefixes = [
+        "просп.", "узвіз", "хутір", "шосе", "с-ще", "смт.", "хут.", "бул.", "пров.",
+        "вул.", "сел.", "мас.", "пл.", "смт", "хут", "м.", "с."
+    ];
 
     public override bool CanHandle(InlineQuery query)
     {
@@ -118,6 +124,12 @@ internal class AddressCommand(
             case "cp" when callbackParts.Length == 4 && int.TryParse(callbackParts[3], out var cityPage):
                 await ShowCities(callbackQuery, message, callbackParts[2], cityPage);
                 break;
+            case "cp" when callbackParts.Length == 5 && int.TryParse(callbackParts[4], out var filteredCityPage):
+                await ShowCities(callbackQuery, message, callbackParts[2], filteredCityPage, callbackParts[3]);
+                break;
+            case "ca" when callbackParts.Length == 4:
+                await ShowCities(callbackQuery, message, callbackParts[2], 0, callbackParts[3]);
+                break;
             case "c" when callbackParts.Length == 3 && Guid.TryParse(callbackParts[2], out var cityId):
                 await SelectCity(callbackQuery, message, cityId);
                 break;
@@ -125,6 +137,14 @@ internal class AddressCommand(
                 && Guid.TryParse(callbackParts[2], out var streetPageCityId)
                 && int.TryParse(callbackParts[3], out var streetPage):
                 await ShowStreets(callbackQuery, message, streetPageCityId, streetPage);
+                break;
+            case "sp" when callbackParts.Length == 5
+                && Guid.TryParse(callbackParts[2], out var filteredStreetPageCityId)
+                && int.TryParse(callbackParts[4], out var filteredStreetPage):
+                await ShowStreets(callbackQuery, message, filteredStreetPageCityId, filteredStreetPage, callbackParts[3]);
+                break;
+            case "sa" when callbackParts.Length == 4 && Guid.TryParse(callbackParts[2], out var alphabetStreetCityId):
+                await ShowStreets(callbackQuery, message, alphabetStreetCityId, 0, callbackParts[3]);
                 break;
             case "s" when callbackParts.Length == 3 && Guid.TryParse(callbackParts[2], out var streetId):
                 await SelectStreet(callbackQuery, message, streetId);
@@ -186,7 +206,7 @@ internal class AddressCommand(
             new InlineKeyboardMarkup(buttons));
     }
 
-    private async Task ShowCities(CallbackQuery callbackQuery, Message message, string region, int page)
+    private async Task ShowCities(CallbackQuery callbackQuery, Message message, string region, int page, string letter = AllLetters)
     {
         var location = await dataService.GetLocationByRegion(region);
         if (location is null)
@@ -196,15 +216,21 @@ internal class AddressCommand(
         }
 
         var cities = (await dataService.GetAvailableCitiesByRegionAndPartialName(region, string.Empty))
-            .OrderBy(city => city.Name, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(city => GetDirectName(city.Name), StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(city => city.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+        var useAlphabet = !string.Equals(region, "kem", StringComparison.OrdinalIgnoreCase);
+        var selectedLetter = useAlphabet ? letter : AllLetters;
+        var visibleCities = FilterByLetter(cities, city => city.Name, selectedLetter);
         await client.AnswerCallbackQueryAsync(callbackQuery.Id);
 
-        if (cities.Count == 0)
+        if (visibleCities.Count == 0)
         {
             await client.EditMessageTextAsync(
                 message,
-                "У цьому регіоні поки немає доступних міст.",
+                selectedLetter == AllLetters
+                    ? "У цьому регіоні поки немає доступних міст."
+                    : $"Не знайдено міст на літеру {selectedLetter}.",
                 new InlineKeyboardMarkup(new[]
                 {
                     new[] { InlineKeyboardButton.WithCallbackData("Назад", "address|add") }
@@ -212,15 +238,22 @@ internal class AddressCommand(
             return;
         }
 
-        var totalPages = (cities.Count + SelectionPageSize - 1) / SelectionPageSize;
+        var totalPages = (visibleCities.Count + SelectionPageSize - 1) / SelectionPageSize;
         page = Math.Clamp(page, 0, totalPages - 1);
+        var letterRows = useAlphabet
+            ? BuildLetterRows(cities, city => city.Name, selectedLetter, value => $"address|ca|{region}|{value}")
+            : null;
         var keyboard = BuildPagedKeyboard(
-            cities,
+            visibleCities,
             page,
             city => InlineKeyboardButton.WithCallbackData(city.Name, $"address|c|{city.Id}"),
-            currentPage => $"address|cp|{region}|{currentPage}",
-            "address|add");
-        await client.EditMessageTextAsync(message, $"Оберіть місто ({page + 1}/{totalPages}):", keyboard);
+            currentPage => useAlphabet
+                ? $"address|cp|{region}|{selectedLetter}|{currentPage}"
+                : $"address|cp|{region}|{currentPage}",
+            "address|add",
+            letterRows);
+        var letterLabel = useAlphabet && selectedLetter != AllLetters ? $", літера {selectedLetter}" : string.Empty;
+        await client.EditMessageTextAsync(message, $"Оберіть місто{letterLabel} ({page + 1}/{totalPages}):", keyboard);
     }
 
     private async Task SelectCity(CallbackQuery callbackQuery, Message message, Guid cityId)
@@ -236,7 +269,7 @@ internal class AddressCommand(
         await ShowStreets(message, city, 0);
     }
 
-    private async Task ShowStreets(CallbackQuery callbackQuery, Message message, Guid cityId, int page)
+    private async Task ShowStreets(CallbackQuery callbackQuery, Message message, Guid cityId, int page, string letter = AllLetters)
     {
         var city = await dataService.Get<City>(cityId);
         if (city is null)
@@ -246,22 +279,28 @@ internal class AddressCommand(
         }
 
         await client.AnswerCallbackQueryAsync(callbackQuery.Id);
-        await ShowStreets(message, city, page);
+        await ShowStreets(message, city, page, letter);
     }
 
-    private async Task ShowStreets(Message message, City city, int page)
+    private async Task ShowStreets(Message message, City city, int page, string letter = AllLetters)
     {
         var streets = (await dataService.GetAvailableStreetsByCity(city.Id))
-            .OrderBy(street => street.Name, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(street => GetDirectName(street.Name, isStreet: true), StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(street => street.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         var location = await dataService.Get<ElectricityLocation>(city.LocationId);
+        var useAlphabet = true;
+        var selectedLetter = useAlphabet ? letter : AllLetters;
+        var visibleStreets = FilterByLetter(streets, street => street.Name, selectedLetter, isStreet: true);
         var backCallback = location is null ? "address|add" : $"address|r|{location.Region}";
 
-        if (streets.Count == 0)
+        if (visibleStreets.Count == 0)
         {
             await client.EditMessageTextAsync(
                 message,
-                $"Для міста {city.Name} немає доступних вулиць.",
+                selectedLetter == AllLetters
+                    ? $"Для міста {city.Name} немає доступних вулиць."
+                    : $"Для міста {city.Name} не знайдено вулиць на літеру {selectedLetter}.",
                 new InlineKeyboardMarkup(new[]
                 {
                     new[] { InlineKeyboardButton.WithCallbackData("Назад", backCallback) }
@@ -269,15 +308,22 @@ internal class AddressCommand(
             return;
         }
 
-        var totalPages = (streets.Count + SelectionPageSize - 1) / SelectionPageSize;
+        var totalPages = (visibleStreets.Count + SelectionPageSize - 1) / SelectionPageSize;
         page = Math.Clamp(page, 0, totalPages - 1);
+        var letterRows = useAlphabet
+            ? BuildLetterRows(streets, street => street.Name, selectedLetter, value => $"address|sa|{city.Id}|{value}", isStreet: true)
+            : null;
         var keyboard = BuildPagedKeyboard(
-            streets,
+            visibleStreets,
             page,
             street => InlineKeyboardButton.WithCallbackData(street.Name, $"address|s|{street.Id}"),
-            currentPage => $"address|sp|{city.Id}|{currentPage}",
-            backCallback);
-        await client.EditMessageTextAsync(message, $"Оберіть вулицю в місті {city.Name} ({page + 1}/{totalPages}):", keyboard);
+            currentPage => useAlphabet
+                ? $"address|sp|{city.Id}|{selectedLetter}|{currentPage}"
+                : $"address|sp|{city.Id}|{currentPage}",
+            backCallback,
+            letterRows);
+        var letterLabel = useAlphabet && selectedLetter != AllLetters ? $", літера {selectedLetter}" : string.Empty;
+        await client.EditMessageTextAsync(message, $"Оберіть вулицю в місті {city.Name}{letterLabel} ({page + 1}/{totalPages}):", keyboard);
     }
 
     private async Task SelectStreet(CallbackQuery callbackQuery, Message message, Guid streetId)
@@ -315,9 +361,18 @@ internal class AddressCommand(
 
         if (buildings.Count == 0)
         {
+            await client.EditMessageTextAsync(message, $"Завантажую список будинків для {street.Name}...");
+            await monitorService.FetchBuildingsForStreet(street.Id);
+            buildings = (await dataService.GetAvailableBuildingsByStreet(street.Id))
+                .OrderBy(building => building.Number, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        if (buildings.Count == 0)
+        {
             await client.EditMessageTextAsync(
                 message,
-                $"Для вулиці {street.Name} немає доступних будинків.",
+                $"Не вдалося завантажити будинки для вулиці {street.Name}. Спробуйте пізніше.",
                 new InlineKeyboardMarkup(new[]
                 {
                     new[] { InlineKeyboardButton.WithCallbackData("Назад", $"address|sp|{street.CityId}|0") }
@@ -395,7 +450,8 @@ internal class AddressCommand(
         int page,
         Func<T, InlineKeyboardButton> itemButton,
         Func<int, string> pageCallback,
-        string backCallback)
+        string backCallback,
+        IReadOnlyList<List<InlineKeyboardButton>>? extraRows = null)
     {
         var totalPages = Math.Max(1, (items.Count + SelectionPageSize - 1) / SelectionPageSize);
         page = Math.Clamp(page, 0, totalPages - 1);
@@ -404,6 +460,10 @@ internal class AddressCommand(
             .Take(SelectionPageSize)
             .Select(item => new List<InlineKeyboardButton> { itemButton(item) })
             .ToList();
+        if (extraRows is not null)
+        {
+            rows.InsertRange(0, extraRows);
+        }
         var navigation = new List<InlineKeyboardButton>();
 
         if (page > 0)
@@ -424,6 +484,67 @@ internal class AddressCommand(
         });
 
         return new InlineKeyboardMarkup(rows);
+    }
+
+    private static IReadOnlyList<T> FilterByLetter<T>(
+        IReadOnlyList<T> items,
+        Func<T, string> nameSelector,
+        string letter,
+        bool isStreet = false)
+    {
+        return letter == AllLetters
+            ? items
+            : items.Where(item => GetDirectName(nameSelector(item), isStreet)
+                .StartsWith(letter, StringComparison.CurrentCultureIgnoreCase)).ToList();
+    }
+
+    private static IReadOnlyList<List<InlineKeyboardButton>> BuildLetterRows<T>(
+        IReadOnlyList<T> items,
+        Func<T, string> nameSelector,
+        string selectedLetter,
+        Func<string, string> callback,
+        bool isStreet = false)
+    {
+        const int buttonsPerRow = 8;
+        var letters = items
+            .Select(item => GetDirectName(nameSelector(item), isStreet))
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => char.ToUpper(name[0], System.Globalization.CultureInfo.CurrentCulture).ToString())
+            .Distinct(StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase)
+            .Prepend(AllLetters)
+            .ToList();
+
+        return letters
+            .Select(value => InlineKeyboardButton.WithCallbackData(
+                value == AllLetters ? (selectedLetter == AllLetters ? "✓ Усі" : "Усі") :
+                    selectedLetter == value ? $"✓ {value}" : value,
+                callback(value)))
+            .Select((button, index) => (button, index))
+            .GroupBy(item => item.index / buttonsPerRow)
+            .Select(group => group.Select(item => item.button).ToList())
+            .ToList();
+    }
+
+    private static string GetDirectName(string name, bool isStreet = false)
+    {
+        var directName = name.TrimStart();
+        foreach (var prefix in isStreet ? StreetPrefixes : SettlementPrefixes)
+        {
+            if (!directName.StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+            {
+                continue;
+            }
+
+            if (directName.Length > prefix.Length && !char.IsWhiteSpace(directName[prefix.Length]) && directName[prefix.Length] != '.')
+            {
+                continue;
+            }
+
+            return directName[prefix.Length..].TrimStart(' ', '\t', '.', '\u00A0');
+        }
+
+        return directName;
     }
 
     public async Task HandleInlineQuery(InlineQuery inlineQuery)

@@ -12,6 +12,16 @@ public static class StringExtensions
 
     public static string ValidateAndTrimCyrillicText(this string text)
     {
+        return ValidateAndTrimCyrillicText(text, allowColon: false);
+    }
+
+    public static string ValidateAndTrimBuildingNumber(this string text)
+    {
+        return ValidateAndTrimCyrillicText(text, allowColon: true);
+    }
+
+    private static string ValidateAndTrimCyrillicText(string text, bool allowColon)
+    {
         if (string.IsNullOrWhiteSpace(text))
         {
             throw new ArgumentException($"Text cannot be null or empty");
@@ -24,7 +34,9 @@ public static class StringExtensions
 
         // Check if text contains only cyrillic letters, numbers, spaces, dots, hyphens, and common punctuation
         // This regex allows: cyrillic letters, numbers, spaces, dots, hyphens, apostrophes, and parentheses
-        var cyrillicPattern = @"^[А-Яа-яІіЇїЄєʼ0-9\s\.\-\(\)№\/]+$";
+        var cyrillicPattern = allowColon
+            ? @"^[А-Яа-яІіЇїЄєʼ0-9\s\.\-\(\)№:\/]+$"
+            : @"^[А-Яа-яІіЇїЄєʼ0-9\s\.\-\(\)№\/]+$";
 
         if (!Regex.IsMatch(convertedText, cyrillicPattern))
         {

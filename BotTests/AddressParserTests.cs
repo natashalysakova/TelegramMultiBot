@@ -354,6 +354,16 @@ public class AddressParserTests
     }
 
     [TestMethod]
+    public void ValidateAndTrimBuildingNumber_WithColonPrefixedDtekNumber_ReturnsNumber()
+    {
+        const string input = ":0236";
+
+        var result = input.ValidateAndTrimBuildingNumber();
+
+        Assert.AreEqual(input, result);
+    }
+
+    [TestMethod]
     public void ValidateAndTrimCyrillicText_WithEmptyString_ThrowsArgumentException()
     {
         // Arrange

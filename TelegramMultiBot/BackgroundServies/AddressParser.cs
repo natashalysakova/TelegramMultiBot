@@ -1,5 +1,6 @@
 using DtekParsers;
 using System.Text.Json;
+using TelegramMultiBot.Database;
 using TelegramMultiBot.Database.Interfaces;
 using TelegramMultiBot.Database.Models;
 
@@ -28,16 +29,22 @@ public class AddressParser(ISqlConfiguationService configuationService)
 
     public async Task<Dictionary<string, BuildingInfo>> ParseAddress(AddressJob addressJob, DateTimeOffset date, ChromeSession? session = null)
     {
+        return await ParseAddress(addressJob.Location, addressJob.City, addressJob.Street, date, session);
+    }
+
+    public async Task<Dictionary<string, BuildingInfo>> ParseAddress(
+        ElectricityLocation location, string city, string street, DateTimeOffset date, ChromeSession? session = null)
+    {
         var responseContent = string.Empty;
         var requestContent = string.Empty;
         ChromeSession? ownedSession = null;
         try
         {
-            var url = addressJob.Location.Url.Replace("shutdowns", "ajax");
+            var url = location.Url.Replace("shutdowns", "ajax");
 
             // Validate and trim city and street before adding to collection
-            var validatedCity = addressJob.City.ValidateAndTrimCyrillicText();
-            var validatedStreet = addressJob.Street.ValidateAndTrimCyrillicText();
+            var validatedCity = city.ValidateAndTrimCyrillicText();
+            var validatedStreet = street.ValidateAndTrimCyrillicText();
 
             var collection = new List<KeyValuePair<string, string>>
             {
@@ -55,7 +62,7 @@ public class AddressParser(ISqlConfiguationService configuationService)
             if (session is null)
             {
                 ownedSession = await new ChromeBrowserClient()
-                    .OpenSessionAsync(addressJob.Location.Url, "DisconSchedule.fact");
+                    .OpenSessionAsync(location.Url, "DisconSchedule.fact");
                 session = ownedSession;
             }
 
